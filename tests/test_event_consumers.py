@@ -5,6 +5,7 @@ import unittest
 import api_server
 import ingest_to_sqlite
 import ui_server
+from modular_control.event_views import normalize_event_payload
 
 
 GENERIC_EVENT = {
@@ -121,8 +122,8 @@ class EventConsumersTest(unittest.TestCase):
         self.assertIn('"alpha"', sig)
 
     def test_api_and_ui_normalize_generic_event_for_legacy_views(self) -> None:
-        api_data = api_server._normalize_event_payload(dict(GENERIC_EVENT))
-        ui_data = ui_server._normalize_event_payload(dict(GENERIC_EVENT))
+        api_data = normalize_event_payload(dict(GENERIC_EVENT))
+        ui_data = normalize_event_payload(dict(GENERIC_EVENT))
         self.assertEqual(api_data["sources"]["amber"]["feedin_c"], 5.0)
         self.assertEqual(api_data["sources"]["alpha"]["soc_pct"], 80.0)
         self.assertEqual(api_data["sources"]["goodwe"]["gen_w"], 2000)
