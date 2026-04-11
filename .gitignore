@@ -8,3 +8,4 @@ logs/
 data/
 export/
 ui_static/
+.DS_Store
