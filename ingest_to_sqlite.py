@@ -773,7 +773,7 @@ def main() -> int:
 
     try:
         while True:
-            # Only ingest stable .json files (control.py writes via atomic rename).
+            # Only ingest stable .json files (the controller writes via atomic rename).
             paths = sorted(p for p in export_dir.glob("*.json") if p.is_file())
             if not paths:
                 # Still checkpoint occasionally so the main DB stays up to date.

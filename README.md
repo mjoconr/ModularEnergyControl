@@ -1,10 +1,13 @@
-# GoodWe + Amber + AlphaESS export-cost guard
+# Modular Energy Control
 
-This project controls a **GoodWe GW5000-DNS-30** (Modbus-TCP) using:
-- **Amber** prices (import + feed-in) to decide whether exporting is financially bad
-- **AlphaESS OpenAPI** telemetry (battery SOC / pGrid / load / charge) to keep export near zero *when export would cost money*
+This project now runs through a **modular YAML-configured control runtime**.
 
-It is designed to **avoid paying to export**, while allowing normal production when feed-in is positive.
+The first migrated runtime still uses:
+- **Amber** as the market-price module
+- **AlphaESS OpenAPI** as the battery telemetry module
+- **GoodWe Modbus-TCP** as the inverter control module
+
+It is designed to avoid paying to export while moving toward a generic multi-device architecture.
 
 ---
 
@@ -19,7 +22,7 @@ pip install -r requirements.txt
 
 ### 2) Create `.env`
 
-Copy `env.example` to `.env` and fill in at least:
+Copy `env.example` to `.env` and fill in the required secrets/device values. The modular runtime loads `config.yaml` and resolves secrets from `.env`.
 
 * `AMBER_API_KEY`
 * `AMBER_SITE_ID`
@@ -34,9 +37,13 @@ cp env.example .env
 nano .env
 ```
 
-### 3) Run
+### 3) Review YAML config
 
-`start.sh` exports variables from `.env` and runs `control.py`:
+The primary runtime config is `config.yaml`. Use `config.example.yaml` as the reference copy.
+
+### 4) Run
+
+`start.sh` exports variables from `.env` and runs the modular controller:
 
 ```bash
 ./start.sh
@@ -46,10 +53,10 @@ Or run directly (make sure env vars are exported):
 
 ```bash
 set -a; source .env; set +a
-python3 control.py
+python3 modular_control_runner.py --config config.yaml
 ```
 
-### 4) Emergency 'turn limiter off'
+### 5) Emergency 'turn limiter off'
 
 `turnoff.py` writes register 256 back to 100%.
 
@@ -59,14 +66,21 @@ python3 turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
 
 ---
 
+## Current Status
+
+- The modular runtime is the primary startup path.
+- `control.py` is still retained as a migration reference because the migrated Amber, AlphaESS, and GoodWe adapters currently reuse proven implementations from it.
+- Event production now uses the generic `site` / `modules` / `decision` / `allocation` / `actuation` schema.
+
 ## What the controller does (logic)
 
-Every loop, it:
+The migrated policy currently preserves the existing export-cost control behavior. Every loop, it:
 
-1. **Fetches Amber current prices**
+1. Fetches market prices from the active market module
 
-* `import` = cents/kWh you pay
-* `feedIn` = cents/kWh you receive (can be negative)
+For the current Amber module:
+- `import` = cents/kWh you pay
+- `feedIn` = cents/kWh you receive (can be negative)
 
 2. Computes:
 
@@ -77,7 +91,7 @@ Every loop, it:
 
 * If you want to avoid exporting unless feed-in is above some minimum (even if it’s still positive), set `EXPORT_COST_THRESHOLD_C` to that value (e.g. `1.0`).
 
-3. **Fail-safe behaviour**
+3. Applies fail-safe behaviour
 
 * If Amber is stale/unavailable beyond `AMBER_MAX_STALE_SEC`, the script assumes exporting **may** be costly.
 * If exporting is assumed costly AND AlphaESS data is stale/unavailable, it sets GoodWe output to **0%** (stop generation) to avoid accidental export.
