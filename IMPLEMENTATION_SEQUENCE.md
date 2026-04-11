@@ -13,8 +13,10 @@ Execute the refactor in dependency order: lock the new config and event contract
   - Added built-in module descriptors, built-in registry wiring, and config-driven runtime bootstrap for the first-party module types.
 - Completed: phase 4 modular orchestration runtime
   - Added an explicit modular controller pipeline that polls modules, builds site snapshots, runs policy and allocation, applies commands, and emits generic events.
-- Next: phase 5 migrate device/provider implementations
-  - Port the current Amber, AlphaESS, and GoodWe behaviors behind the new module interfaces without cutting over the legacy runtime yet.
+- Completed: phase 5 migrate device/provider implementations
+  - Added Amber market, AlphaESS battery, and GoodWe inverter runtime modules behind the new interfaces, plus runtime-registry wiring and adapter tests.
+- Next: phase 6 migrate policy implementation
+  - Port the current export-cost guard behavior into a real policy module that consumes normalized site snapshots and matches the preserved legacy parity fixtures.
 
 ## Sequence
 1. Define the new contracts before moving code. Completed.
@@ -29,7 +31,7 @@ Add the YAML loader, validation, environment-secret resolution, and startup boot
 4. Extract the modular core runtime. Completed.
 Create the orchestration loop that polls modules, builds a `SiteSnapshot`, runs the policy, runs the allocator, executes per-inverter commands, and emits a generic event. This replaces the monolithic `main()` logic with a pipeline whose stages are explicit and individually testable.
 
-5. Port the current device/provider implementations behind the new interfaces.
+5. Port the current device/provider implementations behind the new interfaces. Completed.
 Wrap Amber as the first market module, AlphaESS as the first battery module, and GoodWe Modbus as the first inverter module. Port their current polling, normalization, stale-data handling, and write semantics without changing behavior intentionally in this phase.
 
 6. Migrate the existing control rules into a vendor-neutral policy.

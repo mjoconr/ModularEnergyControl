@@ -4,10 +4,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from .builtins import build_builtin_registry
+from .builtins import build_builtin_registry, build_builtin_runtime_registry
 from .config import AppConfig, ConfigError, ModuleConfig, load_config
-from .interfaces import BootstrapModule
+from .interfaces import AllocatorModule, BatteryModule, BootstrapModule, InverterModule, MarketModule, PolicyModule, SinkModule
 from .registry import ModuleRegistry, RegistryError
+from .runtime import ModularController
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,14 @@ def _instantiate_module(registry: ModuleRegistry, role: str, config: ModuleConfi
             f"Factory for {role} type '{config.type}' returned unsupported instance type '{type(module).__name__}'"
         )
     return module
+
+
+def _instantiate_any(registry: ModuleRegistry, role: str, config: ModuleConfig):
+    try:
+        factory = registry.get(role, config.type)
+    except RegistryError as exc:
+        raise ConfigError(f"Unsupported {role} module type '{config.type}' for module '{config.id}'") from exc
+    return factory(config)
 
 
 def validate_registry_support(config: AppConfig, registry: ModuleRegistry) -> None:
@@ -91,3 +100,42 @@ def bootstrap_runtime(config: AppConfig, registry: Optional[ModuleRegistry] = No
 def load_runtime(path: str | Path, registry: Optional[ModuleRegistry] = None) -> BootstrapRuntime:
     config = load_config(path)
     return bootstrap_runtime(config=config, registry=registry)
+
+
+def build_runtime_controller(config: AppConfig, registry: Optional[ModuleRegistry] = None) -> ModularController:
+    effective_registry = registry or build_builtin_runtime_registry()
+    validate_registry_support(config, effective_registry)
+
+    market = _instantiate_any(effective_registry, "market", config.market)
+    batteries = tuple(_instantiate_any(effective_registry, "battery", mod) for mod in config.batteries)
+    inverters = tuple(_instantiate_any(effective_registry, "inverter", mod) for mod in config.inverters)
+    policy = _instantiate_any(effective_registry, "policy", config.policy)
+    allocator = _instantiate_any(effective_registry, "allocator", config.allocator)
+    sinks = tuple(_instantiate_any(effective_registry, "sink", mod) for mod in config.sinks)
+
+    if not isinstance(market, MarketModule):
+        raise ConfigError(f"Configured market module '{config.market.id}' does not implement MarketModule")
+    if not isinstance(policy, PolicyModule):
+        raise ConfigError(f"Configured policy module '{config.policy.id}' does not implement PolicyModule")
+    if not isinstance(allocator, AllocatorModule):
+        raise ConfigError(f"Configured allocator module '{config.allocator.id}' does not implement AllocatorModule")
+    if not all(isinstance(item, BatteryModule) for item in batteries):
+        raise ConfigError("One or more battery modules do not implement BatteryModule")
+    if not all(isinstance(item, InverterModule) for item in inverters):
+        raise ConfigError("One or more inverter modules do not implement InverterModule")
+    if not all(isinstance(item, SinkModule) for item in sinks):
+        raise ConfigError("One or more sink modules do not implement SinkModule")
+
+    return ModularController(
+        market=market,
+        batteries=batteries,
+        inverters=inverters,
+        policy=policy,
+        allocator=allocator,
+        sinks=sinks,
+    )
+
+
+def load_runtime_controller(path: str | Path, registry: Optional[ModuleRegistry] = None) -> ModularController:
+    config = load_config(path)
+    return build_runtime_controller(config=config, registry=registry)
