@@ -204,8 +204,10 @@ sinks:
 
         data = event_to_dict(event)
         self.assertEqual(data["schema"], 2)
-        self.assertEqual(data["snapshot"]["market"]["module_id"], "market-a")
-        self.assertEqual(data["allocation"]["inverter_allocations"][0]["target_pct"], 32)
+        self.assertEqual(data["modules"]["market"]["market-a"]["module_id"], "market-a")
+        self.assertEqual(data["modules"]["batteries"]["battery-a"]["state"]["charge_w"], 400)
+        self.assertEqual(data["allocation"]["inverters"]["inverter-a"]["target_pct"], 32)
+        self.assertEqual(data["site"]["totals"]["generation_w"], 2000)
         self.assertTrue(data["ts_utc"].endswith("Z"))
         self.assertEqual(
             event.ts_utc.tzinfo.utcoffset(event.ts_utc),

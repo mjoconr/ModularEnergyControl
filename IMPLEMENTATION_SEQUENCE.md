@@ -19,8 +19,10 @@ Execute the refactor in dependency order: lock the new config and event contract
   - Replaced the policy placeholder with a real normalized-site policy module and validated it against the preserved legacy parity fixtures.
 - Completed: phase 7 implement allocator
   - Replaced the allocator placeholder with the first proportional-capacity allocator and validated single-inverter and multi-inverter distribution behavior.
-- Next: phase 8 replace legacy event emitter
-  - Wire the modular runtime to emit the new generic event schema as the primary event contract, ready for ingest/API/UI migration.
+- Completed: phase 8 replace legacy event emitter
+  - Locked the generic event JSON contract and added a runnable modular control-loop entrypoint that emits it through the modular sink path.
+- Next: phase 9 migrate ingest/API/UI
+  - Update the downstream persistence and UI layers to consume the new generic `modules` and `site` event structure instead of the hard-coded legacy source names.
 
 ## Sequence
 1. Define the new contracts before moving code. Completed.
@@ -44,7 +46,7 @@ Reimplement the export-cost guard, stale-source fail-safe behavior, charge-seek 
 7. Implement the allocator for multi-inverter dispatch. Completed.
 Add the first allocator that splits the aggregate target across enabled inverters by configured capacity and priority, clamps each command to device limits, and skips unhealthy or unavailable devices. The allocator must preserve single-inverter behavior when only one inverter is configured.
 
-8. Replace the legacy event emitter with the new generic schema.
+8. Replace the legacy event emitter with the new generic schema. Completed.
 Emit one event format only: generic modules by role/id, aggregate site totals, policy decision, allocation plan, and actuation results. Do not preserve `sources.amber`, `sources.alpha`, or `sources.goodwe`; downstream services are updated in later phases instead.
 
 9. Migrate ingest, API, and UI to the new schema.
