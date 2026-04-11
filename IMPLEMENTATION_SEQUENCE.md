@@ -21,8 +21,10 @@ Execute the refactor in dependency order: lock the new config and event contract
   - Replaced the allocator placeholder with the first proportional-capacity allocator and validated single-inverter and multi-inverter distribution behavior.
 - Completed: phase 8 replace legacy event emitter
   - Locked the generic event JSON contract and added a runnable modular control-loop entrypoint that emits it through the modular sink path.
-- Next: phase 9 migrate ingest/API/UI
-  - Update the downstream persistence and UI layers to consume the new generic `modules` and `site` event structure instead of the hard-coded legacy source names.
+- Completed: phase 9 migrate ingest/API/UI
+  - Updated ingest to dedupe/slim generic events and added API/UI normalization so downstream presentation works from the new `modules` and `site` structure.
+- Next: phase 10 switch startup and deployment surfaces
+  - Change scripts and service entrypoints over to the modular runner and YAML config path.
 
 ## Sequence
 1. Define the new contracts before moving code. Completed.
@@ -49,7 +51,7 @@ Add the first allocator that splits the aggregate target across enabled inverter
 8. Replace the legacy event emitter with the new generic schema. Completed.
 Emit one event format only: generic modules by role/id, aggregate site totals, policy decision, allocation plan, and actuation results. Do not preserve `sources.amber`, `sources.alpha`, or `sources.goodwe`; downstream services are updated in later phases instead.
 
-9. Migrate ingest, API, and UI to the new schema.
+9. Migrate ingest, API, and UI to the new schema. Completed.
 Update persistence and dedupe logic to work from generic module records and aggregate site fields instead of hard-coded Amber/Alpha/GoodWe paths. Update the API to return the new event shape unchanged, and update the UI to render market, battery, and inverter cards dynamically from the payload rather than assuming exactly one of each current module.
 
 10. Switch startup and deployment surfaces to the new entrypoint.
