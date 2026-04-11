@@ -15,8 +15,10 @@ Execute the refactor in dependency order: lock the new config and event contract
   - Added an explicit modular controller pipeline that polls modules, builds site snapshots, runs policy and allocation, applies commands, and emits generic events.
 - Completed: phase 5 migrate device/provider implementations
   - Added Amber market, AlphaESS battery, and GoodWe inverter runtime modules behind the new interfaces, plus runtime-registry wiring and adapter tests.
-- Next: phase 6 migrate policy implementation
-  - Port the current export-cost guard behavior into a real policy module that consumes normalized site snapshots and matches the preserved legacy parity fixtures.
+- Completed: phase 6 migrate policy implementation
+  - Replaced the policy placeholder with a real normalized-site policy module and validated it against the preserved legacy parity fixtures.
+- Next: phase 7 implement allocator
+  - Replace the allocator placeholder with the first proportional-capacity allocator and connect policy output to per-inverter targets.
 
 ## Sequence
 1. Define the new contracts before moving code. Completed.
@@ -34,7 +36,7 @@ Create the orchestration loop that polls modules, builds a `SiteSnapshot`, runs 
 5. Port the current device/provider implementations behind the new interfaces. Completed.
 Wrap Amber as the first market module, AlphaESS as the first battery module, and GoodWe Modbus as the first inverter module. Port their current polling, normalization, stale-data handling, and write semantics without changing behavior intentionally in this phase.
 
-6. Migrate the existing control rules into a vendor-neutral policy.
+6. Migrate the existing control rules into a vendor-neutral policy. Completed.
 Reimplement the export-cost guard, stale-source fail-safe behavior, charge-seek behavior, grid feedback, import bias, and full-battery discharge avoidance against normalized site data rather than AlphaESS/GoodWe-specific fields. The policy output must be aggregate site intent only, not per-device commands.
 
 7. Implement the allocator for multi-inverter dispatch.

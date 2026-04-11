@@ -8,8 +8,8 @@ from .legacy_runtime_modules import (
     GoodWeInverterModule,
     JsonEventFileSink,
     PlaceholderAllocatorModule,
-    PlaceholderPolicyModule,
 )
+from .policies import SiteExportCostGuardPolicy
 from .registry import ModuleRegistry
 
 
@@ -44,7 +44,7 @@ def build_builtin_runtime_registry() -> ModuleRegistry:
     registry.register("market", "amber", AmberMarketModule.from_config)
     registry.register("battery", "alphaess_openapi", AlphaEssBatteryModule.from_config)
     registry.register("inverter", "goodwe_modbus", GoodWeInverterModule.from_config)
-    registry.register("policy", "site_export_cost_guard", PlaceholderPolicyModule.from_config)
+    registry.register("policy", "site_export_cost_guard", SiteExportCostGuardPolicy.from_config)
     registry.register("allocator", "proportional_capacity", PlaceholderAllocatorModule.from_config)
     registry.register("sink", "json_event_file", JsonEventFileSink.from_config)
 

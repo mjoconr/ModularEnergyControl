@@ -22,9 +22,9 @@ from .interfaces import (
     BatteryModule,
     InverterModule,
     MarketModule,
-    PolicyModule,
     SinkModule,
 )
+from .policies import SiteExportCostGuardPolicy
 
 import control as legacy_control
 
@@ -401,21 +401,6 @@ class JsonEventFileSink(SinkModule):
 
     def emit(self, event) -> None:
         self.exporter.emit(event_to_dict(event))
-
-
-class PlaceholderPolicyModule(PolicyModule):
-    def __init__(self, descriptor: Any):
-        self.descriptor = descriptor
-
-    @classmethod
-    def from_config(cls, config: ModuleConfig) -> "PlaceholderPolicyModule":
-        return cls(_descriptor("policy", config))
-
-    def describe(self):
-        return self.descriptor
-
-    def decide(self, snapshot: SiteSnapshot, state: dict[str, Any]) -> PolicyDecision:
-        raise NotImplementedError("Policy migration is phase 6 work")
 
 
 class PlaceholderAllocatorModule(AllocatorModule):
