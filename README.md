@@ -233,12 +233,16 @@ Set:
 
 ### Log files + rotation
 
-By default, each process writes a rotating log file into `./logs/` (e.g. `logs/control.log`) and also logs to stdout. Rotation is size-based so logs don’t grow unbounded.
+By default, each process writes a rotating log file into `./logs/` (e.g. `logs/control.log`) and also logs to stdout.
+Default rotation is size-based so logs don’t grow unbounded. You can also switch to time-based rotation (for example, daily) so lower-volume logs still roll regularly.
 
 Settings (all optional):
 
 * `LOG_DIR` (default `logs`)
+* `LOG_ROTATION_MODE` (`size` default, or `time`)
 * `LOG_MAX_BYTES` (default 5242880 = 5MB)
+* `LOG_WHEN` (only for `LOG_ROTATION_MODE=time`, default `midnight`)
+* `LOG_INTERVAL` (only for `LOG_ROTATION_MODE=time`, default `1`)
 * `LOG_BACKUP_COUNT` (default 5)
 * `LOG_TO_STDOUT` (default 1)
 * `LOG_LEVEL` (default `INFO`, or `DEBUG` when `DEBUG=1`)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from logging.handlers import RotatingFileHandler
+from logging.handlers import RotatingFileHandler, TimedRotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
@@ -24,6 +24,14 @@ def _env_bool(name: str, default: bool) -> bool:
     if v is None or v == "":
         return default
     return str(v).strip().lower() in ("1", "true", "yes", "y", "on")
+
+
+def _env_str(name: str, default: str) -> str:
+    v = os.getenv(name)
+    if v is None:
+        return default
+    s = str(v).strip()
+    return s if s else default
 
 
 def _level_from_str(level: str) -> int:
@@ -46,7 +54,10 @@ def setup_logging(app_name: str, debug_default: bool = False) -> logging.Logger:
       LOG_LEVEL=INFO|DEBUG|...
       LOG_TO_STDOUT=1
       LOG_TO_FILE=1
+      LOG_ROTATION_MODE=size|time
       LOG_MAX_BYTES=5242880
+      LOG_WHEN=midnight
+      LOG_INTERVAL=1
       LOG_BACKUP_COUNT=5
       LOG_UTC=0
       LOG_FORMAT='[%(asctime)s] %(message)s'
@@ -67,7 +78,10 @@ def setup_logging(app_name: str, debug_default: bool = False) -> logging.Logger:
     to_stdout = _env_bool("LOG_TO_STDOUT", True)
     to_file = _env_bool("LOG_TO_FILE", True)
 
+    rotation_mode = _env_str("LOG_ROTATION_MODE", "size").lower()
     max_bytes = _env_int("LOG_MAX_BYTES", 5 * 1024 * 1024)
+    when = _env_str("LOG_WHEN", "midnight")
+    interval = _env_int("LOG_INTERVAL", 1)
     backup_count = _env_int("LOG_BACKUP_COUNT", 5)
 
     use_utc = _env_bool("LOG_UTC", False)
@@ -94,13 +108,24 @@ def setup_logging(app_name: str, debug_default: bool = False) -> logging.Logger:
     if to_file:
         try:
             log_path.parent.mkdir(parents=True, exist_ok=True)
-            fh = RotatingFileHandler(
-                filename=str(log_path),
-                maxBytes=max(0, int(max_bytes)),
-                backupCount=max(0, int(backup_count)),
-                encoding="utf-8",
-                delay=True,
-            )
+            if rotation_mode == "time":
+                fh = TimedRotatingFileHandler(
+                    filename=str(log_path),
+                    when=when,
+                    interval=max(1, int(interval)),
+                    backupCount=max(0, int(backup_count)),
+                    encoding="utf-8",
+                    delay=True,
+                    utc=use_utc,
+                )
+            else:
+                fh = RotatingFileHandler(
+                    filename=str(log_path),
+                    maxBytes=max(0, int(max_bytes)),
+                    backupCount=max(0, int(backup_count)),
+                    encoding="utf-8",
+                    delay=True,
+                )
             fh.setLevel(level_num)
             fh.setFormatter(formatter)
             handlers.append(fh)
