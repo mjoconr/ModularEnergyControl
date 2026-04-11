@@ -23,8 +23,10 @@ Execute the refactor in dependency order: lock the new config and event contract
   - Locked the generic event JSON contract and added a runnable modular control-loop entrypoint that emits it through the modular sink path.
 - Completed: phase 9 migrate ingest/API/UI
   - Updated ingest to dedupe/slim generic events and added API/UI normalization so downstream presentation works from the new `modules` and `site` structure.
-- Next: phase 10 switch startup and deployment surfaces
-  - Change scripts and service entrypoints over to the modular runner and YAML config path.
+- Completed: phase 10 switch startup and deployment surfaces
+  - Switched the control startup path to the modular runner and added the default YAML config used by local and service entrypoints.
+- Next: phase 11 cleanup
+  - Remove remaining legacy-only runtime/config branches and decide whether to retire `control.py` entirely or keep it temporarily as a migration reference.
 
 ## Sequence
 1. Define the new contracts before moving code. Completed.
@@ -54,7 +56,7 @@ Emit one event format only: generic modules by role/id, aggregate site totals, p
 9. Migrate ingest, API, and UI to the new schema. Completed.
 Update persistence and dedupe logic to work from generic module records and aggregate site fields instead of hard-coded Amber/Alpha/GoodWe paths. Update the API to return the new event shape unchanged, and update the UI to render market, battery, and inverter cards dynamically from the payload rather than assuming exactly one of each current module.
 
-10. Switch startup and deployment surfaces to the new entrypoint.
+10. Switch startup and deployment surfaces to the new entrypoint. Completed.
 Replace the current direct `control.py` startup path with the config-driven modular runner in the shell script and systemd units. At this point, the YAML file becomes the primary operational contract and `.env` is limited to secrets and environment-local overrides.
 
 11. Perform aggressive cleanup only after the new path is live.

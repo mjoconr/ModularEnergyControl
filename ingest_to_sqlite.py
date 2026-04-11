@@ -90,6 +90,106 @@ def _get(d: Any, *path: str) -> Any:
     return cur
 
 
+def _event_market(event: Dict[str, Any]) -> Dict[str, Any]:
+    modules = event.get("modules")
+    if isinstance(modules, dict):
+        market_group = modules.get("market")
+        if isinstance(market_group, dict) and market_group:
+            first = next(iter(market_group.values()))
+            if isinstance(first, dict):
+                prices = first.get("prices") if isinstance(first.get("prices"), dict) else {}
+                health = first.get("health") if isinstance(first.get("health"), dict) else {}
+                return {
+                    "state": "ok" if health.get("ok") else ("stale" if first else "none"),
+                    "interval_end_utc": prices.get("interval_end_utc"),
+                    "import_c": prices.get("import_c_per_kwh"),
+                    "feedin_c": prices.get("export_c_per_kwh"),
+                    "age_s": health.get("age_s"),
+                    "import_power_w": _get(first, "metrics", "import_power_w"),
+                    "feedin_power_w": _get(first, "metrics", "feedin_power_w"),
+                    "raw_prices": _get(first, "raw", "prices"),
+                    "raw_usage": _get(first, "raw", "usage"),
+                    "error": health.get("message"),
+                }
+    sources = event.get("sources")
+    if isinstance(sources, dict) and isinstance(sources.get("amber"), dict):
+        return dict(sources.get("amber") or {})
+    return {}
+
+
+def _event_first_battery(event: Dict[str, Any]) -> Dict[str, Any]:
+    modules = event.get("modules")
+    if isinstance(modules, dict):
+        group = modules.get("batteries")
+        if isinstance(group, dict) and group:
+            first = next(iter(group.values()))
+            if isinstance(first, dict):
+                health = first.get("health") if isinstance(first.get("health"), dict) else {}
+                state = first.get("state") if isinstance(first.get("state"), dict) else {}
+                metrics = first.get("metrics") if isinstance(first.get("metrics"), dict) else {}
+                return {
+                    "enabled": first.get("enabled"),
+                    "ok": health.get("ok"),
+                    "sys_sn": metrics.get("sys_sn"),
+                    "batt_state": state.get("mode"),
+                    "soc_pct": state.get("soc_pct"),
+                    "pload_w": state.get("load_w"),
+                    "pbat_w": state.get("power_w"),
+                    "pgrid_w": metrics.get("pgrid_w"),
+                    "charge_w": state.get("charge_w"),
+                    "discharge_w": state.get("discharge_w"),
+                    "age_s": health.get("age_s"),
+                    "raw": first.get("raw"),
+                    "error": health.get("message"),
+                }
+    sources = event.get("sources")
+    if isinstance(sources, dict) and isinstance(sources.get("alpha"), dict):
+        return dict(sources.get("alpha") or {})
+    return {}
+
+
+def _event_first_inverter(event: Dict[str, Any]) -> Dict[str, Any]:
+    modules = event.get("modules")
+    if isinstance(modules, dict):
+        group = modules.get("inverters")
+        if isinstance(group, dict) and group:
+            first = next(iter(group.values()))
+            if isinstance(first, dict):
+                state = first.get("state") if isinstance(first.get("state"), dict) else {}
+                metrics = first.get("metrics") if isinstance(first.get("metrics"), dict) else {}
+                return {
+                    "gen_w": state.get("generation_w"),
+                    "pv_est_w": state.get("available_w"),
+                    "feed_w": state.get("feed_w"),
+                    "pwr_limit_fn": metrics.get("pwr_limit_fn"),
+                    "meter_ok": metrics.get("meter_ok"),
+                    "wifi_pct": metrics.get("wifi_pct"),
+                    "temp_c": metrics.get("temp_c"),
+                    "current_limit": {
+                        "enabled": state.get("current_limit_enabled"),
+                        "pct": state.get("current_limit_pct"),
+                        "pct10": None if state.get("current_limit_pct") is None else int(state.get("current_limit_pct")) * 10,
+                    },
+                    "profile": metrics.get("profile"),
+                }
+    sources = event.get("sources")
+    if isinstance(sources, dict) and isinstance(sources.get("goodwe"), dict):
+        return dict(sources.get("goodwe") or {})
+    return {}
+
+
+def _decision_field(event: Dict[str, Any], key: str) -> Any:
+    decision = event.get("decision")
+    if not isinstance(decision, dict):
+        return None
+    if key in decision:
+        return decision.get(key)
+    metadata = decision.get("metadata")
+    if isinstance(metadata, dict):
+        return metadata.get(key)
+    return None
+
+
 def _event_signature(
     event: Dict[str, Any],
     *,
@@ -111,42 +211,52 @@ def _event_signature(
 
     # Core decision fields (do NOT include 'reason' because it can contain volatile numbers)
     decision_sig: Dict[str, Any] = {
-        "export_costs": _get(event, "decision", "export_costs"),
-        "want_pct": _clamp_int(_get(event, "decision", "want_pct")),
-        "want_enabled": _clamp_int(_get(event, "decision", "want_enabled")),
-        "target_w": _clamp_int(_get(event, "decision", "target_w")),
-        "export_cost_threshold_c": _clamp_float(_get(event, "decision", "export_cost_threshold_c")),
+        "export_costs": _decision_field(event, "export_costs"),
+        "want_pct": _clamp_int(_decision_field(event, "want_pct")),
+        "want_enabled": _clamp_int(_decision_field(event, "want_enabled")),
+        "target_w": _clamp_int(_get(event, "decision", "target_w") or _get(event, "decision", "target_site_generation_w")),
+        "export_cost_threshold_c": _clamp_float(
+            _get(event, "decision", "export_cost_threshold_c")
+            or _get(event, "decision", "export_price_threshold_c_per_kwh")
+        ),
     }
 
     # Actuation fields: keep these so a write attempt always gets recorded
+    actuation = event.get("actuation") if isinstance(event.get("actuation"), dict) else {}
+    act_results = actuation.get("results") if isinstance(actuation.get("results"), list) else None
     act_sig: Dict[str, Any] = {
-        "write_attempted": _get(event, "actuation", "write_attempted"),
-        "write_ok": _get(event, "actuation", "write_ok"),
-        "write_error": _get(event, "actuation", "write_error"),
+        "write_attempted": _get(event, "actuation", "write_attempted") if act_results is None else any(bool(r.get("attempted")) for r in act_results if isinstance(r, dict)),
+        "write_ok": _get(event, "actuation", "write_ok") if act_results is None else all(bool(r.get("success")) for r in act_results if isinstance(r, dict)),
+        "write_error": _get(event, "actuation", "write_error")
+        if act_results is None
+        else "; ".join(str(r.get("error")) for r in act_results if isinstance(r, dict) and r.get("error")),
     }
 
     # Prices + interval boundary are important and change relatively infrequently
+    market = _event_market(event)
+    battery = _event_first_battery(event)
+    inverter = _event_first_inverter(event)
     amber_sig: Dict[str, Any] = {
-        "state": _get(event, "sources", "amber", "state"),
-        "interval_end_utc": _get(event, "sources", "amber", "interval_end_utc"),
-        "import_c": _q(_clamp_float(_get(event, "sources", "amber", "import_c")), price_step),
-        "feedin_c": _q(_clamp_float(_get(event, "sources", "amber", "feedin_c")), price_step),
+        "state": market.get("state"),
+        "interval_end_utc": market.get("interval_end_utc"),
+        "import_c": _q(_clamp_float(market.get("import_c")), price_step),
+        "feedin_c": _q(_clamp_float(market.get("feedin_c")), price_step),
     }
 
     # Current inverter limit changes are meaningful, keep them
     goodwe_limit_sig: Dict[str, Any] = {
-        "pwr_limit_fn": _get(event, "sources", "goodwe", "pwr_limit_fn"),
-        "profile": _get(event, "sources", "goodwe", "profile"),
-        "cur_enabled": _clamp_int(_get(event, "sources", "goodwe", "current_limit", "enabled")),
-        "cur_pct": _clamp_int(_get(event, "sources", "goodwe", "current_limit", "pct")),
-        "cur_pct10": _clamp_int(_get(event, "sources", "goodwe", "current_limit", "pct10")),
+        "pwr_limit_fn": inverter.get("pwr_limit_fn"),
+        "profile": inverter.get("profile"),
+        "cur_enabled": _clamp_int(_get(inverter, "current_limit", "enabled")),
+        "cur_pct": _clamp_int(_get(inverter, "current_limit", "pct")),
+        "cur_pct10": _clamp_int(_get(inverter, "current_limit", "pct10")),
     }
 
     alpha_base_sig: Dict[str, Any] = {
-        "enabled": _get(event, "sources", "alpha", "enabled"),
-        "ok": _get(event, "sources", "alpha", "ok"),
-        "sys_sn": _get(event, "sources", "alpha", "sys_sn"),
-        "batt_state": _get(event, "sources", "alpha", "batt_state"),
+        "enabled": battery.get("enabled"),
+        "ok": battery.get("ok"),
+        "sys_sn": battery.get("sys_sn"),
+        "batt_state": battery.get("batt_state"),
     }
 
     sig: Dict[str, Any] = {
@@ -161,27 +271,27 @@ def _event_signature(
 
     # SOC is useful but changes relatively slowly; include for 'decision' and 'telemetry'
     if m in ("telemetry", "decision"):
-        sig["sources"]["alpha"]["soc_pct"] = _q(_clamp_float(_get(event, "sources", "alpha", "soc_pct")), soc_step)
+        sig["sources"]["alpha"]["soc_pct"] = _q(_clamp_float(battery.get("soc_pct")), soc_step)
 
     if m == "telemetry":
         ws = float(max(1, watt_step))
         sig["sources"]["goodwe"].update(
             {
-                "gen_w": _q(_clamp_float(_get(event, "sources", "goodwe", "gen_w")), ws),
-                "feed_w": _q(_clamp_float(_get(event, "sources", "goodwe", "feed_w")), ws),
-                "pv_est_w": _q(_clamp_float(_get(event, "sources", "goodwe", "pv_est_w")), ws),
-                "temp_c": _q(_clamp_float(_get(event, "sources", "goodwe", "temp_c")), 0.2),
-                "wifi_pct": _clamp_int(_get(event, "sources", "goodwe", "wifi_pct")),
-                "meter_ok": _get(event, "sources", "goodwe", "meter_ok"),
+                "gen_w": _q(_clamp_float(inverter.get("gen_w")), ws),
+                "feed_w": _q(_clamp_float(inverter.get("feed_w")), ws),
+                "pv_est_w": _q(_clamp_float(inverter.get("pv_est_w")), ws),
+                "temp_c": _q(_clamp_float(inverter.get("temp_c")), 0.2),
+                "wifi_pct": _clamp_int(inverter.get("wifi_pct")),
+                "meter_ok": inverter.get("meter_ok"),
             }
         )
         sig["sources"]["alpha"].update(
             {
-                "pload_w": _q(_clamp_float(_get(event, "sources", "alpha", "pload_w")), ws),
-                "pbat_w": _q(_clamp_float(_get(event, "sources", "alpha", "pbat_w")), ws),
-                "pgrid_w": _q(_clamp_float(_get(event, "sources", "alpha", "pgrid_w")), ws),
-                "charge_w": _q(_clamp_float(_get(event, "sources", "alpha", "charge_w")), ws),
-                "discharge_w": _q(_clamp_float(_get(event, "sources", "alpha", "discharge_w")), ws),
+                "pload_w": _q(_clamp_float(battery.get("pload_w")), ws),
+                "pbat_w": _q(_clamp_float(battery.get("pbat_w")), ws),
+                "pgrid_w": _q(_clamp_float(battery.get("pgrid_w")), ws),
+                "charge_w": _q(_clamp_float(battery.get("charge_w")), ws),
+                "discharge_w": _q(_clamp_float(battery.get("discharge_w")), ws),
             }
         )
 
@@ -258,15 +368,17 @@ def _init_db(db_path: Path) -> sqlite3.Connection:
 
 def _extract_columns(event: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
     decision = event.get("decision") if isinstance(event.get("decision"), dict) else {}
-    export_costs = decision.get("export_costs")
-    want_pct = decision.get("want_pct")
-    want_enabled = decision.get("want_enabled")
+    metadata = decision.get("metadata") if isinstance(decision.get("metadata"), dict) else {}
+    export_costs = decision.get("export_costs", metadata.get("export_costs"))
+    want_pct = decision.get("want_pct", metadata.get("want_pct"))
+    want_enabled = decision.get("want_enabled", metadata.get("want_enabled"))
     reason = decision.get("reason")
+    target_w = decision.get("target_w", decision.get("target_site_generation_w"))
 
     cols = {
         "event_id": event.get("event_id"),
         "ts_utc": event.get("ts_utc"),
-        "ts_local": event.get("ts_local"),
+        "ts_local": event.get("ts_local") or event.get("ts_utc"),
         "ts_epoch_ms": event.get("ts_epoch_ms"),
         "host": event.get("host"),
         "pid": event.get("pid"),
@@ -436,8 +548,28 @@ def _slim_event_json(data_json: str) -> Tuple[str, bool]:
         if not isinstance(ev, dict):
             return data_json, False
 
-        sources = ev.get("sources")
         changed = False
+        modules = ev.get("modules")
+        if isinstance(modules, dict):
+            market = modules.get("market")
+            if isinstance(market, dict):
+                for item in market.values():
+                    if isinstance(item, dict) and isinstance(item.get("raw"), dict):
+                        raw = item.get("raw")
+                        if "prices" in raw:
+                            raw.pop("prices", None)
+                            changed = True
+                        if "usage" in raw:
+                            raw.pop("usage", None)
+                            changed = True
+            batteries = modules.get("batteries")
+            if isinstance(batteries, dict):
+                for item in batteries.values():
+                    if isinstance(item, dict) and "raw" in item:
+                        item.pop("raw", None)
+                        changed = True
+
+        sources = ev.get("sources")
 
         if isinstance(sources, dict):
             amber = sources.get("amber")
