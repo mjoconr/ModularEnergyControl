@@ -129,6 +129,57 @@ class EventConsumersTest(unittest.TestCase):
         self.assertEqual(api_data["sources"]["goodwe"]["gen_w"], 2000)
         self.assertEqual(ui_data["decision"]["want_pct"], 32)
 
+    def test_normalization_aggregates_multiple_modules(self) -> None:
+        event = dict(GENERIC_EVENT)
+        event["modules"] = dict(event["modules"])
+        event["modules"]["batteries"] = dict(event["modules"]["batteries"])
+        event["modules"]["batteries"]["battery-b"] = {
+            "module_id": "battery-b",
+            "module_type": "alphaess_openapi",
+            "enabled": True,
+            "health": {"ok": True, "stale": False, "age_s": 3, "message": None, "observed_at": "2026-04-11T00:00:00Z"},
+            "state": {
+                "soc_pct": 60.0,
+                "power_w": -100,
+                "charge_w": 0,
+                "discharge_w": 100,
+                "load_w": 800,
+                "grid_import_w": 200,
+                "grid_export_w": 0,
+                "mode": "discharging",
+                "supports_commands": False,
+            },
+            "metrics": {"sys_sn": "SYS456", "pgrid_w": 200, "pgrid_w_raw": 200},
+            "raw": {"sample": True},
+        }
+        event["modules"]["inverters"] = dict(event["modules"]["inverters"])
+        event["modules"]["inverters"]["inverter-b"] = {
+            "module_id": "inverter-b",
+            "module_type": "goodwe_modbus",
+            "enabled": True,
+            "health": {"ok": True, "stale": False, "age_s": 4, "message": None, "observed_at": "2026-04-11T00:00:00Z"},
+            "state": {
+                "rated_w": 3000,
+                "generation_w": 900,
+                "feed_w": -25,
+                "current_limit_pct": 32,
+                "current_limit_enabled": True,
+                "available_w": 1000,
+                "priority": 150,
+            },
+            "metrics": {"temp_c": 38.0, "wifi_pct": 72, "meter_ok": 1, "profile": "auto", "pwr_limit_fn": 1},
+            "raw": {"profile": "dt"},
+        }
+
+        normalized = normalize_event_payload(event)
+        self.assertEqual(normalized["sources"]["alpha"]["pload_w"], 2000)
+        self.assertEqual(normalized["sources"]["alpha"]["pbat_w"], 300)
+        self.assertEqual(normalized["sources"]["alpha"]["pgrid_w"], 200)
+        self.assertEqual(normalized["sources"]["alpha"]["batt_state"], "mixed")
+        self.assertEqual(normalized["sources"]["goodwe"]["gen_w"], 2900)
+        self.assertEqual(normalized["sources"]["goodwe"]["feed_w"], -75)
+        self.assertEqual(normalized["sources"]["goodwe"]["pv_est_w"], 3200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timezone
 from typing import Any
 
 from .config import ModuleConfig
@@ -25,8 +25,20 @@ from .policies import SiteExportCostGuardPolicy
 import control as legacy_control
 
 
-def _module_health(ok: bool, *, stale: bool = False, message: str | None = None, age_s: int | None = None) -> ModuleHealth:
-    return ModuleHealth(ok=ok, stale=stale, message=message, age_s=age_s)
+def _module_health(
+    ok: bool,
+    *,
+    stale: bool = False,
+    message: str | None = None,
+    age_s: int | None = None,
+    observed_at: datetime | None = None,
+) -> ModuleHealth:
+    return ModuleHealth(ok=ok, stale=stale, message=message, age_s=age_s, observed_at=observed_at or datetime.now(timezone.utc))
+
+
+def _age_s(now: datetime, observed_at: datetime) -> int:
+    age = (now - observed_at).total_seconds()
+    return max(0, int(age))
 
 
 @dataclass
@@ -39,6 +51,8 @@ class AmberMarketModule(MarketModule):
     usage_resolution_min: int
     _cached_signal: MarketSignal | None = None
     _cached_at: float = 0.0
+    _last_success_signal: MarketSignal | None = None
+    _last_success_at: datetime | None = None
 
     @classmethod
     def from_config(cls, config: ModuleConfig) -> "AmberMarketModule":
@@ -60,10 +74,26 @@ class AmberMarketModule(MarketModule):
     def describe(self):
         return self.descriptor
 
+    def _signal_with_age(self, signal: MarketSignal, now: datetime, *, message: str | None = None) -> MarketSignal:
+        observed_at = self._last_success_at or now
+        age_s = _age_s(now, observed_at)
+        ok = signal.export_price_c_per_kwh is not None and age_s <= int(self.max_stale_sec)
+        return replace(
+            signal,
+            health=_module_health(
+                ok=ok,
+                stale=not ok,
+                message=message,
+                age_s=age_s,
+                observed_at=observed_at,
+            ),
+            metrics=dict(signal.metrics) | {"state": "ok" if ok else "stale", "age_s": age_s},
+        )
+
     def poll(self, now: datetime) -> MarketSignal | None:
         now_ts = now.timestamp()
         if self._cached_signal is not None and (now_ts - self._cached_at) < 1.0:
-            return self._cached_signal
+            return self._signal_with_age(self._cached_signal, now)
 
         import_c = None
         feedin_c = None
@@ -88,22 +118,50 @@ class AmberMarketModule(MarketModule):
         except Exception as exc:
             error = str(exc)
 
-        age_s = 0
-        ok = error is None and feedin_c is not None
+        if error is None and feedin_c is not None:
+            signal = MarketSignal(
+                module_id=self.descriptor.module_id,
+                module_type=self.descriptor.module_type,
+                enabled=self.descriptor.enabled,
+                health=_module_health(ok=True, stale=False, message=None, age_s=0, observed_at=now),
+                import_price_c_per_kwh=import_c,
+                export_price_c_per_kwh=feedin_c,
+                interval_end_utc=interval_end,
+                resolution_min=self.resolution_min,
+                metrics={
+                    "state": "ok",
+                    "import_power_w": import_power_w,
+                    "feedin_power_w": feedin_power_w,
+                    "age_s": 0,
+                },
+                raw={"prices": raw_prices, "usage": raw_usage} if (raw_prices is not None or raw_usage is not None) else None,
+            )
+            self._last_success_signal = signal
+            self._last_success_at = now
+            self._cached_signal = signal
+            self._cached_at = now_ts
+            return signal
+
+        if self._last_success_signal is not None:
+            signal = self._signal_with_age(self._last_success_signal, now, message=error)
+            self._cached_signal = signal
+            self._cached_at = now_ts
+            return signal
+
         signal = MarketSignal(
             module_id=self.descriptor.module_id,
             module_type=self.descriptor.module_type,
             enabled=self.descriptor.enabled,
-            health=_module_health(ok=ok, stale=not ok, message=error, age_s=age_s),
+            health=_module_health(ok=False, stale=True, message=error, age_s=None, observed_at=now),
             import_price_c_per_kwh=import_c,
             export_price_c_per_kwh=feedin_c,
             interval_end_utc=interval_end,
             resolution_min=self.resolution_min,
             metrics={
-                "state": "ok" if ok else "stale",
+                "state": "stale",
                 "import_power_w": import_power_w,
                 "feedin_power_w": feedin_power_w,
-                "age_s": age_s,
+                "age_s": None,
             },
             raw={"prices": raw_prices, "usage": raw_usage} if (raw_prices is not None or raw_usage is not None) else None,
         )
@@ -136,6 +194,7 @@ class AlphaEssBatteryModule(BatteryModule):
         self.sys_sn = self._resolve_sys_sn(str(settings.get("sys_sn", "")), int(settings.get("unit_index", 1)))
         self._last_state: BatteryState | None = None
         self._last_fetch_ts = 0.0
+        self._last_success_at: datetime | None = None
         self._last_error: str | None = None
 
     @classmethod
@@ -144,6 +203,24 @@ class AlphaEssBatteryModule(BatteryModule):
 
     def describe(self):
         return self.descriptor
+
+    def _state_with_age(self, state: BatteryState, now: datetime, *, message: str | None = None) -> BatteryState:
+        observed_at = self._last_success_at or now
+        age_s = _age_s(now, observed_at)
+        ok = state.load_w is not None and age_s <= int(self.max_stale_sec)
+        metrics = dict(state.metrics)
+        metrics["age_s"] = age_s
+        return replace(
+            state,
+            health=_module_health(
+                ok=ok,
+                stale=not ok,
+                message=message,
+                age_s=age_s,
+                observed_at=observed_at,
+            ),
+            metrics=metrics,
+        )
 
     def _resolve_sys_sn(self, sys_sn: str, unit_index: int) -> str:
         s = str(sys_sn or "").strip()
@@ -174,7 +251,7 @@ class AlphaEssBatteryModule(BatteryModule):
     def poll(self, now: datetime) -> BatteryState:
         now_ts = now.timestamp()
         if self._last_state is not None and (now_ts - self._last_fetch_ts) < float(self.min_poll_interval_sec):
-            return self._last_state
+            return self._state_with_age(self._last_state, now, message=self._last_error)
         try:
             raw = self.client.get_last_power_data(self.sys_sn)
             pload = legacy_control._to_int_w(legacy_control._ci_get(raw, "pLoad", "pload", "load", "loadPower"))
@@ -208,13 +285,13 @@ class AlphaEssBatteryModule(BatteryModule):
                 elif pgrid_norm < 0:
                     grid_export_w = abs(int(pgrid_norm))
 
-            health = _module_health(ok=pload is not None, stale=False, message=None, age_s=0)
             self._last_error = None
+            self._last_success_at = now
             self._last_state = BatteryState(
                 module_id=self.descriptor.module_id,
                 module_type=self.descriptor.module_type,
                 enabled=self.descriptor.enabled,
-                health=health,
+                health=_module_health(ok=pload is not None, stale=False, message=None, age_s=0, observed_at=now),
                 soc_pct=soc,
                 power_w=pbat_norm,
                 charge_w=charge_w,
@@ -237,17 +314,19 @@ class AlphaEssBatteryModule(BatteryModule):
             )
         except Exception as exc:
             self._last_error = str(exc)
-            self._last_state = BatteryState(
-                module_id=self.descriptor.module_id,
-                module_type=self.descriptor.module_type,
-                enabled=self.descriptor.enabled,
-                health=_module_health(ok=False, stale=True, message=self._last_error, age_s=0),
-                supports_commands=False,
-                metrics={"sys_sn": self.sys_sn, "age_s": 0},
-                raw=None,
-            )
+            if self._last_state is None:
+                self._last_state = BatteryState(
+                    module_id=self.descriptor.module_id,
+                    module_type=self.descriptor.module_type,
+                    enabled=self.descriptor.enabled,
+                    health=_module_health(ok=False, stale=True, message=self._last_error, age_s=None, observed_at=now),
+                    supports_commands=False,
+                    metrics={"sys_sn": self.sys_sn, "age_s": None},
+                    raw=None,
+                )
         self._last_fetch_ts = now_ts
-        return self._last_state
+        assert self._last_state is not None
+        return self._state_with_age(self._last_state, now, message=self._last_error)
 
     def apply_command(self, command) -> ActuationResult:
         return ActuationResult(

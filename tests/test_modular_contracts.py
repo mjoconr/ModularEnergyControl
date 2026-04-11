@@ -70,6 +70,43 @@ sinks:
             self.assertIsInstance(config, AppConfig)
             self.assertEqual(config.market.id, "market-a")
             self.assertEqual(config.market.settings["api_key"], "secret")
+    
+    @unittest.skipUnless(find_spec("yaml") is not None, "PyYAML is not installed")
+    def test_load_config_coerces_boolean_strings_for_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "config.yaml"
+            path.write_text(
+                """
+site:
+  name: Test Site
+market:
+  id: market-a
+  type: amber
+  enabled: ${TEST_MARKET_ENABLED}
+  api_key: secret
+  site_id: site-123
+inverters:
+  - id: inv-a
+    type: goodwe_modbus
+    host: 127.0.0.1
+policy:
+  id: policy-a
+  type: site_export_cost_guard
+allocator:
+  id: alloc-a
+  type: proportional_capacity
+""".strip(),
+                encoding="utf-8",
+            )
+
+            try:
+                import os
+
+                os.environ["TEST_MARKET_ENABLED"] = "false"
+                with self.assertRaisesRegex(Exception, "must be enabled"):
+                    load_config(path)
+            finally:
+                os.environ.pop("TEST_MARKET_ENABLED", None)
 
     @unittest.skipUnless(find_spec("yaml") is not None, "PyYAML is not installed")
     def test_bootstrap_runtime_instantiates_builtin_modules(self) -> None:

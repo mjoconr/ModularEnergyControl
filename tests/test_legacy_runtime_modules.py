@@ -3,7 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from modular_control import (
@@ -19,7 +19,12 @@ from modular_control.registry import ModuleRegistry
 
 
 class FakeAmberClient:
+    def __init__(self):
+        self.fail = False
+
     def get_current_prices(self, resolution_min: int = 5):
+        if self.fail:
+            raise RuntimeError("amber offline")
         return 31.2, -0.8, None, datetime.now(timezone.utc), [{"perKwh": 31.2}]
 
     def get_usage(self, start_date: str, end_date: str, resolution_min: int = 5):
@@ -27,10 +32,15 @@ class FakeAmberClient:
 
 
 class FakeAlphaClient:
+    def __init__(self):
+        self.fail = False
+
     def get_ess_list(self):
         return [{"sysSn": "SYS123"}]
 
     def get_last_power_data(self, sys_sn: str):
+        if self.fail:
+            raise RuntimeError("alpha offline")
         return {
             "pLoad": 1100,
             "pBat": 250,
@@ -127,9 +137,10 @@ class StubSink(StubModule):
 
 class LegacyRuntimeModulesTest(unittest.TestCase):
     def test_amber_market_module_normalizes_current_prices(self) -> None:
+        client = FakeAmberClient()
         module = AmberMarketModule(
             descriptor=ModuleDescriptor(role="market", module_id="amber-a", module_type="amber", enabled=True),
-            client=FakeAmberClient(),
+            client=client,
             max_stale_sec=900,
             resolution_min=5,
             fetch_usage=False,
@@ -143,7 +154,19 @@ class LegacyRuntimeModulesTest(unittest.TestCase):
         self.assertTrue(signal.health.ok)
         self.assertEqual(signal.metrics["state"], "ok")
 
+        client.fail = True
+        cached = module.poll(signal.health.observed_at + timedelta(seconds=30))
+        self.assertTrue(cached.health.ok)
+        self.assertFalse(cached.health.stale)
+        self.assertEqual(cached.health.age_s, 30)
+
+        stale = module.poll(signal.health.observed_at + timedelta(seconds=901))
+        self.assertFalse(stale.health.ok)
+        self.assertTrue(stale.health.stale)
+        self.assertEqual(stale.health.age_s, 901)
+
     def test_alpha_battery_module_normalizes_signs(self) -> None:
+        client = FakeAlphaClient()
         config = ModuleConfig(
             id="alpha-a",
             type="alphaess_openapi",
@@ -160,7 +183,7 @@ class LegacyRuntimeModulesTest(unittest.TestCase):
         module = AlphaEssBatteryModule(
             ModuleDescriptor(role="battery", module_id="alpha-a", module_type="alphaess_openapi", enabled=True),
             config,
-            client=FakeAlphaClient(),
+            client=client,
         )
         state = module.poll(datetime.now(timezone.utc))
         self.assertEqual(state.load_w, 1100)
@@ -168,6 +191,17 @@ class LegacyRuntimeModulesTest(unittest.TestCase):
         self.assertEqual(state.grid_import_w, 120)
         self.assertEqual(state.grid_export_w, 0)
         self.assertEqual(state.state, "charging")
+
+        client.fail = True
+        cached = module.poll(state.health.observed_at + timedelta(seconds=5))
+        self.assertTrue(cached.health.ok)
+        self.assertFalse(cached.health.stale)
+        self.assertEqual(cached.health.age_s, 5)
+
+        stale = module.poll(state.health.observed_at + timedelta(seconds=31))
+        self.assertFalse(stale.health.ok)
+        self.assertTrue(stale.health.stale)
+        self.assertEqual(stale.health.age_s, 31)
 
     def test_goodwe_inverter_module_reads_and_applies_limit(self) -> None:
         config = ModuleConfig(

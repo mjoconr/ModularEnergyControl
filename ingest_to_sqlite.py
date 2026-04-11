@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional, Tuple
 import logging
 
 from logging_setup import setup_logging
+from modular_control.event_views import legacy_sources_from_event
 
 
 def _env(name: str, default: str = "") -> str:
@@ -91,91 +92,21 @@ def _get(d: Any, *path: str) -> Any:
 
 
 def _event_market(event: Dict[str, Any]) -> Dict[str, Any]:
-    modules = event.get("modules")
-    if isinstance(modules, dict):
-        market_group = modules.get("market")
-        if isinstance(market_group, dict) and market_group:
-            first = next(iter(market_group.values()))
-            if isinstance(first, dict):
-                prices = first.get("prices") if isinstance(first.get("prices"), dict) else {}
-                health = first.get("health") if isinstance(first.get("health"), dict) else {}
-                return {
-                    "state": "ok" if health.get("ok") else ("stale" if first else "none"),
-                    "interval_end_utc": prices.get("interval_end_utc"),
-                    "import_c": prices.get("import_c_per_kwh"),
-                    "feedin_c": prices.get("export_c_per_kwh"),
-                    "age_s": health.get("age_s"),
-                    "import_power_w": _get(first, "metrics", "import_power_w"),
-                    "feedin_power_w": _get(first, "metrics", "feedin_power_w"),
-                    "raw_prices": _get(first, "raw", "prices"),
-                    "raw_usage": _get(first, "raw", "usage"),
-                    "error": health.get("message"),
-                }
-    sources = event.get("sources")
-    if isinstance(sources, dict) and isinstance(sources.get("amber"), dict):
-        return dict(sources.get("amber") or {})
-    return {}
+    sources = legacy_sources_from_event(event)
+    amber = sources.get("amber")
+    return dict(amber) if isinstance(amber, dict) else {}
 
 
 def _event_first_battery(event: Dict[str, Any]) -> Dict[str, Any]:
-    modules = event.get("modules")
-    if isinstance(modules, dict):
-        group = modules.get("batteries")
-        if isinstance(group, dict) and group:
-            first = next(iter(group.values()))
-            if isinstance(first, dict):
-                health = first.get("health") if isinstance(first.get("health"), dict) else {}
-                state = first.get("state") if isinstance(first.get("state"), dict) else {}
-                metrics = first.get("metrics") if isinstance(first.get("metrics"), dict) else {}
-                return {
-                    "enabled": first.get("enabled"),
-                    "ok": health.get("ok"),
-                    "sys_sn": metrics.get("sys_sn"),
-                    "batt_state": state.get("mode"),
-                    "soc_pct": state.get("soc_pct"),
-                    "pload_w": state.get("load_w"),
-                    "pbat_w": state.get("power_w"),
-                    "pgrid_w": metrics.get("pgrid_w"),
-                    "charge_w": state.get("charge_w"),
-                    "discharge_w": state.get("discharge_w"),
-                    "age_s": health.get("age_s"),
-                    "raw": first.get("raw"),
-                    "error": health.get("message"),
-                }
-    sources = event.get("sources")
-    if isinstance(sources, dict) and isinstance(sources.get("alpha"), dict):
-        return dict(sources.get("alpha") or {})
-    return {}
+    sources = legacy_sources_from_event(event)
+    alpha = sources.get("alpha")
+    return dict(alpha) if isinstance(alpha, dict) else {}
 
 
 def _event_first_inverter(event: Dict[str, Any]) -> Dict[str, Any]:
-    modules = event.get("modules")
-    if isinstance(modules, dict):
-        group = modules.get("inverters")
-        if isinstance(group, dict) and group:
-            first = next(iter(group.values()))
-            if isinstance(first, dict):
-                state = first.get("state") if isinstance(first.get("state"), dict) else {}
-                metrics = first.get("metrics") if isinstance(first.get("metrics"), dict) else {}
-                return {
-                    "gen_w": state.get("generation_w"),
-                    "pv_est_w": state.get("available_w"),
-                    "feed_w": state.get("feed_w"),
-                    "pwr_limit_fn": metrics.get("pwr_limit_fn"),
-                    "meter_ok": metrics.get("meter_ok"),
-                    "wifi_pct": metrics.get("wifi_pct"),
-                    "temp_c": metrics.get("temp_c"),
-                    "current_limit": {
-                        "enabled": state.get("current_limit_enabled"),
-                        "pct": state.get("current_limit_pct"),
-                        "pct10": None if state.get("current_limit_pct") is None else int(state.get("current_limit_pct")) * 10,
-                    },
-                    "profile": metrics.get("profile"),
-                }
-    sources = event.get("sources")
-    if isinstance(sources, dict) and isinstance(sources.get("goodwe"), dict):
-        return dict(sources.get("goodwe") or {})
-    return {}
+    sources = legacy_sources_from_event(event)
+    goodwe = sources.get("goodwe")
+    return dict(goodwe) if isinstance(goodwe, dict) else {}
 
 
 def _decision_field(event: Dict[str, Any], key: str) -> Any:

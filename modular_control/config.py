@@ -14,6 +14,20 @@ class ConfigError(ValueError):
     pass
 
 
+def _parse_bool(value: Any, *, field_name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "y", "on"}:
+            return True
+        if normalized in {"0", "false", "no", "n", "off", ""}:
+            return False
+    raise ConfigError(f"'{field_name}' must be a boolean")
+
+
 @dataclass(frozen=True)
 class ModuleConfig:
     id: str
@@ -88,7 +102,7 @@ def _module_from_mapping(raw: Any, section_name: str) -> ModuleConfig:
         raise ConfigError(f"'{section_name}.id' is required")
     if not module_type:
         raise ConfigError(f"'{section_name}.type' is required")
-    enabled = bool(data.get("enabled", True))
+    enabled = _parse_bool(data.get("enabled", True), field_name=f"{section_name}.enabled")
     settings = {k: v for k, v in data.items() if k not in {"id", "type", "enabled"}}
     return ModuleConfig(id=module_id, type=module_type, enabled=enabled, settings=settings)
 
