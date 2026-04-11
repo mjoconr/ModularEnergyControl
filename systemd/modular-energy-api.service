@@ -5,9 +5,9 @@ Wants=modular-energy-ingest.service
 
 [Service]
 Type=simple
-WorkingDirectory=/home/pi/goodwe_local_control
-EnvironmentFile=/home/pi/goodwe_local_control/.env
-ExecStart=/home/pi/goodwe_local_control/.venv/bin/python /home/pi/goodwe_local_control/api_server.py
+WorkingDirectory=/home/pi/modular_energy_control
+EnvironmentFile=/home/pi/modular_energy_control/.env
+ExecStart=/home/pi/modular_energy_control/.venv/bin/python /home/pi/modular_energy_control/api_server.py
 Restart=always
 RestartSec=5
 

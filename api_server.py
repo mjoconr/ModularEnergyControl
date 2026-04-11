@@ -57,7 +57,7 @@ SSE_POLL_SEC = float(_env("API_SSE_POLL_SEC", "0.5"))
 CORS_ORIGINS_RAW = _env("API_CORS_ORIGINS", "")
 CORS_ORIGINS = [o.strip() for o in CORS_ORIGINS_RAW.split(",") if o.strip()]
 
-app = FastAPI(title="GoodWe Control Events API")
+app = FastAPI(title="Modular Energy Control Events API")
 
 if CORS_ORIGINS:
     app.add_middleware(

@@ -438,7 +438,7 @@ sudo systemctl enable --now modular-energy-stack.target
 
 Important: edit the unit files first to match:
 
-- your project path (default assumes `/home/pi/goodwe_local_control`)
+- your project path (default assumes `/home/pi/modular_energy_control`)
 - your venv python path
 - the `.env` file location
 

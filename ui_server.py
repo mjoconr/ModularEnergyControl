@@ -79,7 +79,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "ui_static")
 VENDOR_DIR = os.path.join(STATIC_DIR, "vendor")
 
-app = FastAPI(title="GoodWe Control UI")
+app = FastAPI(title="Modular Energy Control UI")
 _httpx_client = None  # created lazily on first request
 
 
@@ -328,7 +328,7 @@ _HTML_TEMPLATE = """<!doctype html>
   <meta http-equiv="Cache-Control" content="no-store" />
   <meta http-equiv="Pragma" content="no-cache" />
   __META_REFRESH__
-  <title>GoodWe Control - Live</title>
+  <title>Modular Energy Control - Live</title>
   <style>
     body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #0b0f14; color: #e6edf3; }
     header { padding: 12px 16px; border-bottom: 1px solid #202938; display: flex; gap: 12px; align-items: baseline; }
@@ -353,7 +353,7 @@ _HTML_TEMPLATE = """<!doctype html>
 </head>
 <body data-build="__BUILD__" data-mode="__MODE__">
   <header>
-    <h1>GoodWe Control - Live</h1>
+    <h1>Modular Energy Control - Live</h1>
     <div class="status" id="status">__STATUS__</div>
     <div class="build">build: __BUILD__</div>
   </header>
@@ -695,7 +695,7 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Cache-Control" content="no-store" />
   <meta http-equiv="Pragma" content="no-cache" />
-  <title>GoodWe Control - React</title>
+  <title>Modular Energy Control - React</title>
   <style>
     :root {
       --bg: #0b0f14;
@@ -746,7 +746,7 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
 </head>
 <body data-build="__BUILD__" data-mode="__MODE__">
   <header>
-    <h1>GoodWe Control</h1>
+    <h1>Modular Energy Control</h1>
     <div class="status" id="status">loading…</div>
     <div class="build">build: __BUILD__</div>
   </header>
