@@ -149,12 +149,12 @@ For the current Amber module:
 
 2. Computes:
 
-* `export_costs = (feedIn < EXPORT_COST_THRESHOLD_C)`
+* `export_costs = (feedIn > EXPORT_COST_THRESHOLD_C)`
 
   * Default threshold is `0.0c`
-  * Meaning: if feed-in becomes negative, exporting costs money.
+  * In the current policy/fixtures, positive `feedIn` is treated as the "export costly" side of the threshold.
 
-* If you want to avoid exporting unless feed-in is above some minimum (even if it’s still positive), set `EXPORT_COST_THRESHOLD_C` to that value (e.g. `1.0`).
+* If you want the controller to start limiting only above a higher feed-in price, raise `EXPORT_COST_THRESHOLD_C` (for example `1.0`).
 
 3. Applies fail-safe behaviour
 
@@ -165,7 +165,7 @@ For the current Amber module:
 
 ## Control behaviour when export would cost money
 
-When `export_costs=True` (i.e. `feedIn < EXPORT_COST_THRESHOLD_C`), the controller aims to keep **grid export near zero** by limiting the GW5000 to roughly:
+When `export_costs=True` (i.e. `feedIn > EXPORT_COST_THRESHOLD_C`), the controller aims to keep **grid export near zero** by limiting the GW5000 to roughly:
 
 * **target PV** ≈ `pload + battery_charge` (then trimmed using `pGrid` feedback)
 * a small **import bias** is applied to avoid tiny accidental exports *only when the battery is full* (`ALPHAESS_GRID_IMPORT_BIAS_W`).
@@ -284,8 +284,8 @@ Tune with:
 
 * Confirm your pricing sign:
 
-  * feedIn > 0 should mean you’re paid
-  * feedIn < 0 means you pay
+  * the current modular policy treats `feedIn > EXPORT_COST_THRESHOLD_C` as the limiting condition
+  * if your tariff semantics are the opposite, the code and fixtures need to be changed together
 * `EXPORT_COST_THRESHOLD_C` should usually be `0.0`
 
 ### `pGrid looks wrong`
