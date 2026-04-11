@@ -27,8 +27,8 @@ Execute the refactor in dependency order: lock the new config and event contract
   - Switched the control startup path to the modular runner and added the default YAML config used by local and service entrypoints.
 - Completed: phase 11 cleanup
   - Cleaned the repo surface so YAML/modular startup is primary, synced example config, and explicitly kept `control.py` only as a temporary migration reference.
-- Next: phase 12 docs and migration guidance
-  - Finish the README and operational guidance around the modular runtime, generic event schema, and the remaining migration status of legacy code.
+- Completed: phase 12 docs and migration guidance
+  - Rewrote the README around the modular runtime, YAML config, generic event schema, and the current migration status of retained legacy code.
 
 ## Sequence
 1. Define the new contracts before moving code. Completed.
@@ -64,7 +64,7 @@ Replace the current direct `control.py` startup path with the config-driven modu
 11. Perform aggressive cleanup only after the new path is live. Completed.
 Delete legacy env aliases, stale toggles, hard-coded module names, dead helper code, and compatibility branches that only served the old monolith. Remove config drift at the same time, including undocumented or obsolete keys, rather than carrying them into the new architecture.
 
-12. Finalize docs and migration guidance.
+12. Finalize docs and migration guidance. Completed.
 Rewrite the README around the YAML configuration model, module roles, event schema, and first-party built-in module types. Include one canonical single-site example and one multi-inverter example so the target operating model is unambiguous.
 
 ## Public Interfaces / Types To Lock Early

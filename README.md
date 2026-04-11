@@ -72,7 +72,71 @@ python3 turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
 - `control.py` is still retained as a migration reference because the migrated Amber, AlphaESS, and GoodWe adapters currently reuse proven implementations from it.
 - Event production now uses the generic `site` / `modules` / `decision` / `allocation` / `actuation` schema.
 
-## What the controller does (logic)
+## Runtime Model
+
+The current modular runtime is structured as:
+
+- one active `market` module
+- zero or more `battery` modules
+- zero or more `inverter` modules
+- one `policy` module
+- one `allocator` module
+- one or more `sink` modules
+
+The first migrated built-in module types are:
+
+- `market`: `amber`
+- `battery`: `alphaess_openapi`
+- `inverter`: `goodwe_modbus`
+- `policy`: `site_export_cost_guard`
+- `allocator`: `proportional_capacity`
+- `sink`: `json_event_file`
+
+The primary runtime files are:
+
+- `config.yaml`: active modular configuration
+- `config.example.yaml`: reference modular configuration
+- `modular_control_runner.py`: modular controller entrypoint
+- `modular_control/`: contracts, bootstrap, runtime, built-ins, policy, allocator, adapters
+
+## Event Schema
+
+The controller now emits schema `2` events shaped like:
+
+- `site`
+  - aggregate totals such as generation, load, battery charge/discharge, grid import/export
+- `modules.market`
+  - active market module snapshots keyed by module id
+- `modules.batteries`
+  - normalized battery module snapshots keyed by module id
+- `modules.inverters`
+  - normalized inverter module snapshots keyed by module id
+- `decision`
+  - site-level policy output
+- `allocation`
+  - per-inverter target distribution
+- `actuation`
+  - command attempt results
+
+`ingest_to_sqlite.py`, `api_server.py`, and `ui_server.py` now understand this schema. The API/UI still synthesize a compatibility `sources` view internally so existing presentation code continues to work during migration.
+
+## Config Model
+
+`config.yaml` is now the primary operational config. The expected top-level sections are:
+
+- `site`
+- `market`
+- `batteries`
+- `inverters`
+- `policy`
+- `allocator`
+- `sinks`
+- `api`
+- `ui`
+
+`.env` is now for secrets and environment-local values referenced by the YAML file. It is no longer the primary structure for the controller itself.
+
+## What the Controller Does
 
 The migrated policy currently preserves the existing export-cost control behavior. Every loop, it:
 
@@ -259,66 +323,29 @@ Settings (all optional):
 
 ---
 
-## Safety note
+## Safety Note
 
 This controller can materially affect inverter output.
 Test carefully, start with conservative settings, and monitor logs when making changes.
 
-
-
 ---
 
-## Pattern 2 stack (JSON export ➜ SQLite ➜ API+SSE ➜ UI)
+## Process Stack
 
-This repository can run as four small processes:
+The deployed stack is:
 
-1) **control.py** (controller) writes 1 JSON file per loop into `EVENT_EXPORT_DIR`.
-2) **ingest_to_sqlite.py** watches that directory and imports events into SQLite (`INGEST_DB_PATH`).
-3) **api_server.py** exposes a small HTTP API + **SSE** stream backed by SQLite.
-4) **ui_server.py** serves a simple live web UI that connects to the API.
+1. `modular_control_runner.py` writes one JSON event per loop into `export/events`
+2. `ingest_to_sqlite.py` imports those events into SQLite
+3. `api_server.py` serves the event stream and stored history
+4. `ui_server.py` serves the live UI
 
-### Controlling SQLite size
-
-There are two levers:
-
-1) **Raw payload inclusion** (in `control.py`)
-
-Large upstream payloads (Amber raw price/usage arrays, Alpha raw response) can explode the DB size if stored on every loop.
-
-Use:
-
-* `EVENT_EXPORT_AMBER_RAW_MODE=on_change` (default)
-* `EVENT_EXPORT_ALPHA_RAW_MODE=on_change` (default)
-
-2) **Retention / de-duplication** (in `ingest_to_sqlite.py`)
-
-* Keep full events for 48h, then slim older rows: `INGEST_RETENTION_FULL_HOURS=48`
-* Optionally delete very old rows: `INGEST_RETENTION_DELETE_AFTER_DAYS=30`
-* Optionally reduce the number of stored rows by skipping near-identical consecutive events:
-
-  * `INGEST_DEDUP_ENABLED=1`
-  * `INGEST_DEDUP_FORCE_SEC=30` (keep a heartbeat event for the UI)
-  * `INGEST_DEDUP_MODE=telemetry|decision|decision_only`
-    * `telemetry` keeps power readings (more rows, more detail)
-    * `decision` stores mostly decision/limits + prices + SOC (fewer rows; recommended)
-    * `decision_only` stores mostly decision/limits + prices (fewest rows)
-  * Tune telemetry sensitivity with `INGEST_DEDUP_WATT_STEP`, `INGEST_DEDUP_PRICE_STEP`, `INGEST_DEDUP_SOC_STEP`
-  * `INGEST_STATS_EVERY_SEC=60` emits a periodic stats line (`inserted` vs `skipped`) to confirm dedupe is working
-
-Note: SQLite files usually do **not** shrink after deletes/updates until you run `VACUUM`:
-
-```bash
-set -a; source .env; set +a
-python3 ingest_to_sqlite.py --vacuum
-```
-
-### Run without systemd (dev/test)
+### Run Without systemd
 
 In one terminal:
 
 ```bash
 set -a; source .env; set +a
-python3 control.py
+python3 modular_control_runner.py --config config.yaml
 ```
 
 In a second terminal:
@@ -342,11 +369,26 @@ set -a; source .env; set +a
 python3 ui_server.py
 ```
 
+### Controlling SQLite Size
 
+`ingest_to_sqlite.py` can:
 
-### React UI offline (no CDN)
+- keep full events for a bounded window: `INGEST_RETENTION_FULL_HOURS`
+- delete very old rows: `INGEST_RETENTION_DELETE_AFTER_DAYS`
+- de-duplicate near-identical events: `INGEST_DEDUP_ENABLED`
+- keep periodic heartbeat rows: `INGEST_DEDUP_FORCE_SEC`
+- tune dedupe sensitivity: `INGEST_DEDUP_WATT_STEP`, `INGEST_DEDUP_PRICE_STEP`, `INGEST_DEDUP_SOC_STEP`
 
-The main UI (`/`) is a React page, but `ui_server.py` does **not** require a build step.
+To compact the database file:
+
+```bash
+set -a; source .env; set +a
+python3 ingest_to_sqlite.py --vacuum
+```
+
+### React UI Offline (No CDN)
+
+The main UI (`/`) is a React page, but `ui_server.py` does not require a build step.
 
 By default, it tries to load React + ReactDOM from **local vendor files** first:
 
@@ -357,7 +399,7 @@ If those files are missing, it falls back to loading them from a public CDN.
 
 To run fully offline, copy those two files into `ui_static/vendor/` (you can download them once on any machine with internet access, then copy them to the Pi).
 
-The Classic UI at `/classic` never uses a CDN.
+The classic UI at `/classic` never uses a CDN.
 
 If you **never** want the UI to reach out to the internet, set:
 
@@ -374,9 +416,9 @@ Then open:
 
 ### Notes
 
-- **Atomic export**: `control.py` writes `*.json.tmp` then renames to `*.json`, so the ingest process never sees partial files.
-- **Idempotent import**: events have `event_id` and SQLite enforces uniqueness so re-running the ingester is safe.
-- **CORS**: only required when `UI_PROXY_API=0` (browser connects directly to the API on a different origin).
+- Atomic export is preserved: the controller writes `*.json.tmp` then renames to `*.json`
+- Import is idempotent because events have stable `event_id` values
+- CORS is only required when `UI_PROXY_API=0`
 
 ---
 
@@ -393,46 +435,15 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now goodwe-stack.target
 ```
 
-**Important:** edit the unit files first to match:
+Important: edit the unit files first to match:
 
 - your project path (default assumes `/home/pi/goodwe_local_control`)
 - your venv python path
 - the `.env` file location
 
-```
+## Migration Notes
 
----
-
-## Controlling log + SQLite growth
-
-### Raw payloads in events
-
-Each control-loop iteration writes an event JSON record. Some upstream fields can be very large:
-
-- `sources.amber.raw_prices` / `sources.amber.raw_usage`
-- `sources.alpha.raw`
-
-To avoid storing these large payloads on every loop, configure:
-
-- `EVENT_EXPORT_AMBER_RAW_MODE` = `always` | `on_change` | `never`
-- `EVENT_EXPORT_ALPHA_RAW_MODE` = `always` | `on_change` | `never`
-
-Recommended defaults are `on_change` for both.
-
-### SQLite retention
-
-`ingest_to_sqlite.py` can automatically slim and/or delete old rows:
-
-- `INGEST_RETENTION_FULL_HOURS` (default 48): events older than this will have the large raw payload fields removed (but key telemetry + decision fields remain)
-- `INGEST_RETENTION_DELETE_AFTER_DAYS` (default 30): delete very old events entirely (set 0 to disable)
-
-Note: deleting/slimming rows reduces future growth, but the SQLite file may not shrink until you run **VACUUM**.
-
-### VACUUM
-
-To compact the DB file:
-
-```bash
-set -a; source .env; set +a
-python3 ingest_to_sqlite.py --vacuum
-```
+- `control.py` is not the primary runtime anymore.
+- The modular runtime still reuses proven Amber, AlphaESS, and GoodWe implementations from `control.py`.
+- The API/UI compatibility layer still synthesizes a legacy-style `sources` view internally.
+- The remaining migration work is mostly documentation and eventual retirement of the legacy reference path once the modular adapters no longer import it.
