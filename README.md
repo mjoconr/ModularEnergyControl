@@ -58,10 +58,10 @@ python3 modular_control_runner.py --config config.yaml
 
 ### 5) Emergency 'turn limiter off'
 
-`turnoff.py` writes register 256 back to 100%.
+`tools/manual/turnoff.py` writes register 256 back to 100%.
 
 ```bash
-python3 turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
+python3 tools/manual/turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
 ```
 
 ---
@@ -70,6 +70,7 @@ python3 turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
 
 - The modular runtime is the primary startup path.
 - `control.py` is still retained as a migration reference because the migrated Amber, AlphaESS, and GoodWe adapters currently reuse proven implementations from it.
+- legacy and manual development utilities have been moved under `tools/` so the repo root stays focused on live runtime entrypoints.
 - Event production now uses the generic `site` / `modules` / `decision` / `allocation` / `actuation` schema.
 
 ## Runtime Model
