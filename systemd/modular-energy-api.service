@@ -1,7 +1,7 @@
 [Unit]
-Description=GoodWe events API (CRUD + SSE)
-After=goodwe-ingest.service
-Wants=goodwe-ingest.service
+Description=Modular Energy Control API (CRUD + SSE)
+After=modular-energy-ingest.service
+Wants=modular-energy-ingest.service
 
 [Service]
 Type=simple
@@ -12,4 +12,4 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=goodwe-stack.target
+WantedBy=modular-energy-stack.target

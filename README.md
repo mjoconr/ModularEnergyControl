@@ -432,7 +432,7 @@ Typical install (system services):
 sudo mkdir -p /etc/systemd/system
 sudo cp systemd/*.service systemd/*.target /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now goodwe-stack.target
+sudo systemctl enable --now modular-energy-stack.target
 ```
 
 Important: edit the unit files first to match:

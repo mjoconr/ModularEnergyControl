@@ -1,7 +1,7 @@
 [Unit]
-Description=GoodWe live UI
-After=goodwe-api.service
-Wants=goodwe-api.service
+Description=Modular Energy Control UI
+After=modular-energy-api.service
+Wants=modular-energy-api.service
 
 [Service]
 Type=simple
@@ -12,4 +12,4 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=goodwe-stack.target
+WantedBy=modular-energy-stack.target

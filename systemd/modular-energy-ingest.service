@@ -1,7 +1,7 @@
 [Unit]
-Description=GoodWe event ingester (JSON -> SQLite)
-After=goodwe-control.service
-Wants=goodwe-control.service
+Description=Modular Energy Control event ingester (JSON -> SQLite)
+After=modular-energy-control.service
+Wants=modular-energy-control.service
 
 [Service]
 Type=simple
@@ -12,4 +12,4 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=goodwe-stack.target
+WantedBy=modular-energy-stack.target

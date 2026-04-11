@@ -1,0 +1,3 @@
+[Unit]
+Description=Modular Energy Control stack (control + ingest + api + ui)
+Wants=modular-energy-control.service modular-energy-ingest.service modular-energy-api.service modular-energy-ui.service

@@ -13,4 +13,4 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=goodwe-stack.target
+WantedBy=modular-energy-stack.target
