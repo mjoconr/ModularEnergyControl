@@ -3,17 +3,30 @@
 ## Summary
 Execute the refactor in dependency order: lock the new config and event contracts first, build the modular core second, migrate the current GoodWe/AlphaESS/Amber behavior into that core third, then switch ingest/API/UI to the new schema, and only after that remove the legacy controller/config paths. The critical path is `control.py` event production first, then `ingest_to_sqlite.py` persistence, then `api_server.py` and `ui_server.py` consumption.
 
+## Progress
+- Completed: phase 1 contract surface
+  - Added normalized domain contracts, generic event serialization, YAML config loading/validation, and the module registry scaffold under `modular_control/`.
+  - Added `config.example.yaml` and contract tests.
+- Completed: phase 2 legacy parity fixtures
+  - Added a preserved legacy decision-model harness plus fixture cases covering current control behaviors that must survive the migration.
+- Completed: phase 3 bootstrap and module loading
+  - Added built-in module descriptors, built-in registry wiring, and config-driven runtime bootstrap for the first-party module types.
+- Completed: phase 4 modular orchestration runtime
+  - Added an explicit modular controller pipeline that polls modules, builds site snapshots, runs policy and allocation, applies commands, and emits generic events.
+- Next: phase 5 migrate device/provider implementations
+  - Port the current Amber, AlphaESS, and GoodWe behaviors behind the new module interfaces without cutting over the legacy runtime yet.
+
 ## Sequence
-1. Define the new contracts before moving code.
+1. Define the new contracts before moving code. Completed.
 Create the YAML config schema, normalized runtime types, module registry API, and generic event schema in one pass. This phase must produce decision-complete definitions for `SiteSnapshot`, `MarketSignal`, `BatteryState`, `InverterState`, `PolicyDecision`, `AllocationPlan`, and the generic event payload so later phases do not invent their own shapes.
 
-2. Capture current behavior as migration fixtures.
+2. Capture current behavior as migration fixtures. Completed.
 Record representative current-loop inputs and outputs for the single GoodWe + AlphaESS + Amber setup, including export-allowed, export-costly, stale-market, stale-battery, charging, full-battery, and discharge-avoidance cases. These fixtures become parity tests for the new policy and prevent behavior drift while the architecture changes.
 
-3. Build the config system and bootstrap path.
+3. Build the config system and bootstrap path. Completed.
 Add the YAML loader, validation, environment-secret resolution, and startup bootstrap that instantiates modules by `type` and `id` from a built-in registry. The bootstrap must support one active market module, multiple battery modules, multiple inverter modules, one policy, one allocator, and one or more sinks.
 
-4. Extract the modular core runtime.
+4. Extract the modular core runtime. Completed.
 Create the orchestration loop that polls modules, builds a `SiteSnapshot`, runs the policy, runs the allocator, executes per-inverter commands, and emits a generic event. This replaces the monolithic `main()` logic with a pipeline whose stages are explicit and individually testable.
 
 5. Port the current device/provider implementations behind the new interfaces.

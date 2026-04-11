@@ -21,3 +21,4 @@ yarl
 fastapi
 uvicorn
 httpx
+PyYAML
