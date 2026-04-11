@@ -18,7 +18,6 @@ from .contracts import (
 )
 from .events import event_to_dict
 from .interfaces import (
-    AllocatorModule,
     BatteryModule,
     InverterModule,
     MarketModule,
@@ -401,21 +400,6 @@ class JsonEventFileSink(SinkModule):
 
     def emit(self, event) -> None:
         self.exporter.emit(event_to_dict(event))
-
-
-class PlaceholderAllocatorModule(AllocatorModule):
-    def __init__(self, descriptor: Any):
-        self.descriptor = descriptor
-
-    @classmethod
-    def from_config(cls, config: ModuleConfig) -> "PlaceholderAllocatorModule":
-        return cls(_descriptor("allocator", config))
-
-    def describe(self):
-        return self.descriptor
-
-    def allocate(self, snapshot: SiteSnapshot, decision: PolicyDecision, state: dict[str, Any]) -> AllocationPlan:
-        raise NotImplementedError("Allocator migration is phase 7 work")
 
 
 def _descriptor(role: str, config: ModuleConfig):

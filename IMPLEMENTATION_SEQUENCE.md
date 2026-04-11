@@ -17,8 +17,10 @@ Execute the refactor in dependency order: lock the new config and event contract
   - Added Amber market, AlphaESS battery, and GoodWe inverter runtime modules behind the new interfaces, plus runtime-registry wiring and adapter tests.
 - Completed: phase 6 migrate policy implementation
   - Replaced the policy placeholder with a real normalized-site policy module and validated it against the preserved legacy parity fixtures.
-- Next: phase 7 implement allocator
-  - Replace the allocator placeholder with the first proportional-capacity allocator and connect policy output to per-inverter targets.
+- Completed: phase 7 implement allocator
+  - Replaced the allocator placeholder with the first proportional-capacity allocator and validated single-inverter and multi-inverter distribution behavior.
+- Next: phase 8 replace legacy event emitter
+  - Wire the modular runtime to emit the new generic event schema as the primary event contract, ready for ingest/API/UI migration.
 
 ## Sequence
 1. Define the new contracts before moving code. Completed.
@@ -39,7 +41,7 @@ Wrap Amber as the first market module, AlphaESS as the first battery module, and
 6. Migrate the existing control rules into a vendor-neutral policy. Completed.
 Reimplement the export-cost guard, stale-source fail-safe behavior, charge-seek behavior, grid feedback, import bias, and full-battery discharge avoidance against normalized site data rather than AlphaESS/GoodWe-specific fields. The policy output must be aggregate site intent only, not per-device commands.
 
-7. Implement the allocator for multi-inverter dispatch.
+7. Implement the allocator for multi-inverter dispatch. Completed.
 Add the first allocator that splits the aggregate target across enabled inverters by configured capacity and priority, clamps each command to device limits, and skips unhealthy or unavailable devices. The allocator must preserve single-inverter behavior when only one inverter is configured.
 
 8. Replace the legacy event emitter with the new generic schema.

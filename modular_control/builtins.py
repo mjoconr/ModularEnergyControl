@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from .config import ModuleConfig
+from .allocators import ProportionalCapacityAllocator
 from .interfaces import BootstrapModule
 from .legacy_runtime_modules import (
     AlphaEssBatteryModule,
     AmberMarketModule,
     GoodWeInverterModule,
     JsonEventFileSink,
-    PlaceholderAllocatorModule,
 )
 from .policies import SiteExportCostGuardPolicy
 from .registry import ModuleRegistry
@@ -45,7 +45,7 @@ def build_builtin_runtime_registry() -> ModuleRegistry:
     registry.register("battery", "alphaess_openapi", AlphaEssBatteryModule.from_config)
     registry.register("inverter", "goodwe_modbus", GoodWeInverterModule.from_config)
     registry.register("policy", "site_export_cost_guard", SiteExportCostGuardPolicy.from_config)
-    registry.register("allocator", "proportional_capacity", PlaceholderAllocatorModule.from_config)
+    registry.register("allocator", "proportional_capacity", ProportionalCapacityAllocator.from_config)
     registry.register("sink", "json_event_file", JsonEventFileSink.from_config)
 
     return registry
