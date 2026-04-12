@@ -64,6 +64,20 @@ python3 modular_control_runner.py --config config.yaml
 python3 tools/manual/turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
 ```
 
+### 6) Install systemd services
+
+Use the generated systemd installer instead of copying unit files by hand:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py install
+```
+
+To install and start the full stack immediately:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py install --start
+```
+
 ---
 
 ## Current Status
@@ -425,22 +439,59 @@ Then open:
 
 ## systemd
 
-Example unit files are provided in `systemd/`.
+Use `tools/manual/manage_systemd.py` to generate, install, or remove the systemd units with the correct repo path, `.env` path, and service user/group.
 
-Typical install (system services):
+Preview the generated unit files:
 
 ```bash
-sudo mkdir -p /etc/systemd/system
-sudo cp systemd/*.service systemd/*.target /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now modular-energy-stack.target
+python3 tools/manual/manage_systemd.py render
 ```
 
-Important: edit the unit files first to match:
+Install them as system services:
 
-- your project path (default assumes `/home/pi/modular_energy_control`)
-- your venv python path
-- the `.env` file location
+```bash
+sudo python3 tools/manual/manage_systemd.py install
+```
+
+Install and start the stack:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py install --start
+```
+
+Install for a specific service account:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py --service-user pi --service-group pi install --start
+```
+
+Remove installed units cleanly:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py remove
+```
+
+The script writes:
+
+- `modular-energy-control.service`
+- `modular-energy-ingest.service`
+- `modular-energy-api.service`
+- `modular-energy-ui.service`
+- `modular-energy-stack.target`
+
+Default install behavior:
+
+- installs into `/etc/systemd/system`
+- runs `systemctl daemon-reload`
+- enables `modular-energy-stack.target`
+
+You can override paths with:
+
+- `--install-dir`
+- `--env-file`
+- `--systemd-dir`
+- `--service-user`
+- `--service-group`
 
 ## Migration Notes
 
