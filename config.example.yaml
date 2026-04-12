@@ -24,7 +24,7 @@ batteries:
     unit_index: 1
     verify_ssl: true
     max_stale_sec: 60
-    poll_timeout_sec: 12
+    poll_timeout_sec: 20
     min_poll_interval_sec: 30
     pbat_idle_threshold_w: 50
     sign_convention:
