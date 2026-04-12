@@ -35,6 +35,7 @@ class FakeAlphaClient:
     def __init__(self):
         self.fail = False
         self.fail_list = False
+        self.last_power_calls = 0
 
     def get_ess_list(self):
         if self.fail_list:
@@ -42,6 +43,7 @@ class FakeAlphaClient:
         return [{"sysSn": "SYS123"}]
 
     def get_last_power_data(self, sys_sn: str):
+        self.last_power_calls += 1
         if self.fail:
             raise RuntimeError("alpha offline")
         return {
@@ -246,14 +248,43 @@ class LegacyRuntimeModulesTest(unittest.TestCase):
             config,
             client=client,
         )
+        first_now = datetime.now(timezone.utc)
         with self.assertLogs("modular_control.adapters", level="WARNING") as captured:
-            module.poll(datetime.now(timezone.utc))
-        self.assertTrue(any("poll failed" in line for line in captured.output))
+            module.poll(first_now)
+        self.assertTrue(any("poll failed" in line and "retry_in=" in line for line in captured.output))
 
         client.fail = False
         with self.assertLogs("modular_control.adapters", level="INFO") as captured:
-            module.poll(datetime.now(timezone.utc))
-        self.assertTrue(any("recovered" in line for line in captured.output))
+            module.poll(first_now + timedelta(seconds=2))
+        self.assertTrue(any("recovered" in line and "after_failures=" in line for line in captured.output))
+
+    def test_alpha_battery_module_uses_backoff_after_failure(self) -> None:
+        client = FakeAlphaClient()
+        client.fail = True
+        config = ModuleConfig(
+            id="alpha-a",
+            type="alphaess_openapi",
+            settings={
+                "app_id": "id",
+                "app_secret": "secret",
+                "sys_sn": "SYS123",
+                "min_poll_interval_sec": 0,
+                "failure_backoff_min_sec": 30,
+                "failure_backoff_max_sec": 120,
+            },
+        )
+        module = AlphaEssBatteryModule(
+            ModuleDescriptor(role="battery", module_id="alpha-a", module_type="alphaess_openapi", enabled=True),
+            config,
+            client=client,
+        )
+        first_now = datetime.now(timezone.utc)
+        module.poll(first_now)
+        self.assertEqual(client.last_power_calls, 1)
+        module.poll(first_now + timedelta(seconds=10))
+        self.assertEqual(client.last_power_calls, 1)
+        module.poll(first_now + timedelta(seconds=31))
+        self.assertEqual(client.last_power_calls, 2)
 
     def test_goodwe_inverter_module_reads_and_applies_limit(self) -> None:
         config = ModuleConfig(

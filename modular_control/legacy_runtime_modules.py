@@ -181,6 +181,10 @@ class AlphaEssBatteryModule(BatteryModule):
         self.verify_ssl = bool(settings.get("verify_ssl", True))
         self.max_stale_sec = int(settings.get("max_stale_sec", 30))
         self.min_poll_interval_sec = int(settings.get("min_poll_interval_sec", 5))
+        self.failure_backoff_min_sec = int(settings.get("failure_backoff_min_sec", max(1, self.min_poll_interval_sec)))
+        self.failure_backoff_max_sec = int(
+            settings.get("failure_backoff_max_sec", max(300, self.failure_backoff_min_sec))
+        )
         self.pbat_positive_is_charge = bool(
             settings.get("sign_convention", {}).get("pbat_positive_is_charge", True)
         )
@@ -203,7 +207,9 @@ class AlphaEssBatteryModule(BatteryModule):
         self._last_success_at: datetime | None = None
         self._last_error: str | None = None
         self._last_logged_error: str | None = None
-        self._recovered_since_error = False
+        self._consecutive_failures = 0
+        self._failure_started_at: datetime | None = None
+        self._next_retry_ts = 0.0
 
     @classmethod
     def from_config(cls, config: ModuleConfig) -> "AlphaEssBatteryModule":
@@ -264,6 +270,8 @@ class AlphaEssBatteryModule(BatteryModule):
 
     def poll(self, now: datetime) -> BatteryState:
         now_ts = now.timestamp()
+        if self._next_retry_ts > now_ts and self._last_state is not None:
+            return self._state_with_age(self._last_state, now, message=self._last_error)
         if self._last_state is not None and (now_ts - self._last_fetch_ts) < float(self.min_poll_interval_sec):
             return self._state_with_age(self._last_state, now, message=self._last_error)
         try:
@@ -301,13 +309,19 @@ class AlphaEssBatteryModule(BatteryModule):
                     grid_export_w = abs(int(pgrid_norm))
 
             self._last_error = None
-            if self._last_logged_error is not None:
+            if self._consecutive_failures > 0:
+                outage_sec = None if self._failure_started_at is None else _age_s(now, self._failure_started_at)
                 logger.info(
-                    "alphaess module=%s recovered sys_sn=%s",
+                    "alphaess module=%s recovered sys_sn=%s after_failures=%s outage_s=%s",
                     self.descriptor.module_id,
                     sys_sn,
+                    self._consecutive_failures,
+                    outage_sec,
                 )
                 self._last_logged_error = None
+            self._consecutive_failures = 0
+            self._failure_started_at = None
+            self._next_retry_ts = 0.0
             self._last_success_at = now
             self._last_state = BatteryState(
                 module_id=self.descriptor.module_id,
@@ -336,13 +350,22 @@ class AlphaEssBatteryModule(BatteryModule):
             )
         except Exception as exc:
             self._last_error = str(exc)
-            if self._last_error != self._last_logged_error:
-                logger.warning(
-                    "alphaess module=%s poll failed: %s",
-                    self.descriptor.module_id,
-                    self._last_error,
-                )
-                self._last_logged_error = self._last_error
+            self._consecutive_failures += 1
+            if self._failure_started_at is None:
+                self._failure_started_at = now
+            backoff_sec = min(
+                self.failure_backoff_max_sec,
+                self.failure_backoff_min_sec * (2 ** max(0, self._consecutive_failures - 1)),
+            )
+            self._next_retry_ts = now_ts + float(backoff_sec)
+            logger.warning(
+                "alphaess module=%s poll failed failures=%s retry_in=%ss: %s",
+                self.descriptor.module_id,
+                self._consecutive_failures,
+                backoff_sec,
+                self._last_error,
+            )
+            self._last_logged_error = self._last_error
             if self._last_state is None:
                 self._last_state = BatteryState(
                     module_id=self.descriptor.module_id,
