@@ -24,6 +24,7 @@ def _policy_config(case: dict) -> ModuleConfig:
             "limit_smoothing": cfg.get("limit_smoothing", 0.2),
             "alpha_compatible_tuning": {
                 "pbat_idle_threshold_w": cfg.get("alphaess_pbat_idle_threshold_w", 50),
+                "max_stale_sec": cfg.get("alphaess_max_stale_sec", 30),
                 "full_soc_pct": cfg.get("alphaess_full_soc_pct", 99.5),
                 "pgrid_autodetect": cfg.get("alphaess_pgrid_autodetect", True),
                 "grid_feedback_gain": cfg.get("alphaess_grid_feedback_gain", 1.0),
@@ -42,6 +43,10 @@ def _policy_config(case: dict) -> ModuleConfig:
                 "charge_seek_max_offset_w": cfg.get("alphaess_charge_seek_max_offset_w", 1500),
                 "charge_seek_max_step_w": cfg.get("alphaess_charge_seek_max_step_w", 2000),
                 "charge_seek_reduce_gain": cfg.get("alphaess_charge_seek_reduce_gain", 1.0),
+                "stale_hold_last_target_sec": cfg.get("alphaess_stale_hold_last_target_sec", 0),
+                "stale_hold_max_soc_pct": cfg.get("alphaess_stale_hold_max_soc_pct", 90.0),
+                "stale_hold_derate_pct": cfg.get("alphaess_stale_hold_derate_pct", 15.0),
+                "stale_hold_charge_cap_w": cfg.get("alphaess_stale_hold_charge_cap_w", 3000),
             },
         },
     )
@@ -135,6 +140,143 @@ class PolicyModuleTest(unittest.TestCase):
                     "reason": decision.reason,
                 }
                 self.assertEqual(actual, expected)
+
+    def test_policy_holds_conservative_target_for_short_alpha_stale_window(self) -> None:
+        policy = SiteExportCostGuardPolicy.from_config(
+            ModuleConfig(
+                id="policy-a",
+                type="site_export_cost_guard",
+                settings={
+                    "export_price_threshold_c_per_kwh": 0.0,
+                    "limit_smoothing": 0.0,
+                    "alpha_compatible_tuning": {
+                        "max_stale_sec": 60,
+                        "stale_hold_last_target_sec": 120,
+                        "stale_hold_max_soc_pct": 90.0,
+                        "stale_hold_derate_pct": 10.0,
+                        "stale_hold_charge_cap_w": 5000,
+                    },
+                },
+            )
+        )
+        now = datetime.now(timezone.utc)
+        state: dict[str, object] = {}
+        healthy_snapshot = SiteSnapshot(
+            ts_utc=now,
+            market=MarketSignal(
+                module_id="amber-a",
+                module_type="amber",
+                enabled=True,
+                health=_health(True),
+                import_price_c_per_kwh=None,
+                export_price_c_per_kwh=2.0,
+            ),
+            batteries=(
+                BatteryState(
+                    module_id="alpha-a",
+                    module_type="alphaess_openapi",
+                    enabled=True,
+                    health=ModuleHealth(ok=True, stale=False, age_s=0),
+                    soc_pct=80.0,
+                    charge_w=1500,
+                    load_w=500,
+                    state="charging",
+                ),
+            ),
+            inverters=(
+                InverterState(
+                    module_id="gw-a",
+                    module_type="goodwe_modbus",
+                    enabled=True,
+                    health=_health(True),
+                    rated_w=5000,
+                    generation_w=2000,
+                ),
+            ),
+            totals=SiteTotals(load_w=500, generation_w=2000, battery_charge_w=1500, battery_soc_pct=80.0),
+        )
+        healthy_decision = policy.decide(healthy_snapshot, state)
+        self.assertEqual(healthy_decision.target_site_generation_w, 2000)
+
+        stale_snapshot = SiteSnapshot(
+            ts_utc=now,
+            market=healthy_snapshot.market,
+            batteries=(
+                BatteryState(
+                    module_id="alpha-a",
+                    module_type="alphaess_openapi",
+                    enabled=True,
+                    health=ModuleHealth(ok=False, stale=True, age_s=90),
+                    soc_pct=80.0,
+                    charge_w=1500,
+                    load_w=500,
+                    state="charging",
+                ),
+            ),
+            inverters=healthy_snapshot.inverters,
+            totals=healthy_snapshot.totals,
+        )
+        stale_decision = policy.decide(stale_snapshot, state)
+        self.assertEqual(stale_decision.target_site_generation_w, 1800)
+        self.assertIn("alpha_stale_hold", stale_decision.reason)
+
+    def test_policy_fails_closed_when_alpha_stale_hold_conditions_not_met(self) -> None:
+        policy = SiteExportCostGuardPolicy.from_config(
+            ModuleConfig(
+                id="policy-a",
+                type="site_export_cost_guard",
+                settings={
+                    "export_price_threshold_c_per_kwh": 0.0,
+                    "limit_smoothing": 0.0,
+                    "alpha_compatible_tuning": {
+                        "max_stale_sec": 60,
+                        "stale_hold_last_target_sec": 120,
+                        "stale_hold_max_soc_pct": 90.0,
+                        "stale_hold_derate_pct": 10.0,
+                        "stale_hold_charge_cap_w": 5000,
+                    },
+                },
+            )
+        )
+        now = datetime.now(timezone.utc)
+        state = {"last_alpha_live_target_w": 2000}
+        stale_snapshot = SiteSnapshot(
+            ts_utc=now,
+            market=MarketSignal(
+                module_id="amber-a",
+                module_type="amber",
+                enabled=True,
+                health=_health(True),
+                import_price_c_per_kwh=None,
+                export_price_c_per_kwh=2.0,
+            ),
+            batteries=(
+                BatteryState(
+                    module_id="alpha-a",
+                    module_type="alphaess_openapi",
+                    enabled=True,
+                    health=ModuleHealth(ok=False, stale=True, age_s=250),
+                    soc_pct=80.0,
+                    charge_w=1500,
+                    load_w=500,
+                    state="charging",
+                ),
+            ),
+            inverters=(
+                InverterState(
+                    module_id="gw-a",
+                    module_type="goodwe_modbus",
+                    enabled=True,
+                    health=_health(True),
+                    rated_w=5000,
+                    generation_w=2000,
+                ),
+            ),
+            totals=SiteTotals(load_w=500, generation_w=2000, battery_charge_w=1500, battery_soc_pct=80.0),
+        )
+        stale_decision = policy.decide(stale_snapshot, state)
+        self.assertEqual(stale_decision.target_site_generation_w, 0)
+        self.assertEqual(stale_decision.reason, "alpha_stale")
 
 
 if __name__ == "__main__":

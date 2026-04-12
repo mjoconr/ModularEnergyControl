@@ -173,7 +173,8 @@ For the current Amber module:
 3. Applies fail-safe behaviour
 
 * If Amber is stale/unavailable beyond `AMBER_MAX_STALE_SEC`, the script assumes exporting **may** be costly.
-* If exporting is assumed costly AND AlphaESS data is stale/unavailable, it sets GoodWe output to **0%** (stop generation) to avoid accidental export.
+* If exporting is assumed costly AND AlphaESS data is stale/unavailable, the default behavior is to fail closed toward **0%** output to avoid accidental export.
+* You can optionally configure a short stale-data hold window to keep using a conservative last-known AlphaESS-derived target during brief AlphaESS outages.
 
 ---
 
@@ -193,6 +194,30 @@ Optional “auto charge headroom” (helps charging start / continue when the ba
   * This is intentionally a **kick‑start** (avoids a “never starts charging” equilibrium).
   * It will **not** keep forcing extra headroom once the battery is already charging — important near full SOC where the battery naturally tapers charge power.
 * Set `ALPHAESS_AUTO_CHARGE_W=0` to disable this behaviour.
+
+### Stale AlphaESS fallback
+
+When `export_costs=True` and AlphaESS goes stale, the safest default is still to fail closed.
+
+For brief AlphaESS outages, you can enable a conservative stale hold in YAML:
+
+* `stale_hold_last_target_sec`
+  * extra seconds to keep using a stale Alpha-derived target after `max_stale_sec` has been exceeded
+* `stale_hold_max_soc_pct`
+  * only use stale hold when the last known battery SOC is below this threshold
+* `stale_hold_derate_pct`
+  * derate the last good Alpha-derived target by this percentage during the stale hold
+* `stale_hold_charge_cap_w`
+  * cap the assumed battery absorption during stale hold
+
+Recommended starting point:
+
+* `stale_hold_last_target_sec: 120`
+* `stale_hold_max_soc_pct: 90`
+* `stale_hold_derate_pct: 15`
+* `stale_hold_charge_cap_w: 5000`
+
+This keeps the controller conservative during short AlphaESS outages while avoiding an immediate drop to zero output.
 
 
 ### Charge-seek (recommended)

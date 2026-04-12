@@ -23,12 +23,12 @@ batteries:
     sys_sn: ${ALPHAESS_SYS_SN}
     unit_index: 1
     verify_ssl: true
-    max_stale_sec: 30
+    max_stale_sec: 60
     poll_timeout_sec: 12
-    min_poll_interval_sec: 5
+    min_poll_interval_sec: 30
     pbat_idle_threshold_w: 50
     sign_convention:
-      pbat_positive_is_charge: true
+      pbat_positive_is_charge: false
       pgrid_positive_is_import: false
 
 inverters:
@@ -64,16 +64,17 @@ policy:
   limit_smoothing: 0.2
   alpha_compatible_tuning:
     pbat_idle_threshold_w: 50
-    full_soc_pct: 99.5
+    max_stale_sec: 60
+    full_soc_pct: 99.8
     pgrid_autodetect: true
-    grid_feedback_gain: 1.0
-    grid_import_bias_full_w: 50
+    grid_feedback_gain: 0.2
+    grid_import_bias_full_w: 0
     grid_import_bias_not_full_w: 0
     avoid_discharge_when_full: true
     avoid_discharge_boost_max_w: 300
-    auto_charge_below_soc_pct: 99.5
-    auto_charge_w: 1500
-    auto_charge_max_w: 3000
+    auto_charge_below_soc_pct: 99.8
+    auto_charge_w: 5000
+    auto_charge_max_w: 5000
     export_allow_w: 50
     charge_seek_enable: true
     charge_seek_interval_sec: 10
@@ -82,6 +83,10 @@ policy:
     charge_seek_max_offset_w: 1500
     charge_seek_max_step_w: 2000
     charge_seek_reduce_gain: 1.0
+    stale_hold_last_target_sec: 120
+    stale_hold_max_soc_pct: 90
+    stale_hold_derate_pct: 15
+    stale_hold_charge_cap_w: 5000
 
 allocator:
   id: proportional-capacity

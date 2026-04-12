@@ -40,6 +40,44 @@ class SiteExportCostGuardPolicy(PolicyModule):
     def describe(self) -> ModuleDescriptor:
         return self.descriptor
 
+    def _stale_alpha_fallback_target(
+        self,
+        battery,
+        state: dict[str, Any],
+        tuning: dict[str, Any],
+        *,
+        max_stale_sec: int,
+    ) -> tuple[int | None, str | None]:
+        if battery is None or battery.load_w is None:
+            return None, None
+        hold_sec = int(tuning.get("stale_hold_last_target_sec", 0))
+        if hold_sec <= 0:
+            return None, None
+        age_s = battery.health.age_s
+        if age_s is None or int(age_s) > (int(max_stale_sec) + hold_sec):
+            return None, None
+        soc_f = float(battery.soc_pct) if battery.soc_pct is not None else None
+        max_soc_pct = float(tuning.get("stale_hold_max_soc_pct", 90.0))
+        if soc_f is None or soc_f >= max_soc_pct:
+            return None, None
+
+        last_target_w = int(state.get("last_alpha_live_target_w", 0) or 0)
+        if last_target_w <= 0:
+            return None, None
+
+        derate_pct = float(tuning.get("stale_hold_derate_pct", 15.0))
+        charge_cap_w = int(tuning.get("stale_hold_charge_cap_w", tuning.get("auto_charge_max_w", 3000)))
+        pload_w = max(0, int(battery.load_w or 0))
+        fallback_cap_target_w = pload_w + max(0, charge_cap_w)
+        derated_target_w = int(round(last_target_w * max(0.0, (100.0 - derate_pct)) / 100.0))
+        target_w = max(0, min(derated_target_w, fallback_cap_target_w))
+        reason = (
+            f"alpha_stale_hold age={int(age_s)}s "
+            f"last={last_target_w}W derate={int(round(derate_pct))}% "
+            f"soc={soc_f:.1f}% cap={charge_cap_w}W"
+        )
+        return target_w, reason
+
     def decide(self, snapshot: SiteSnapshot, state: dict[str, Any]) -> PolicyDecision:
         tuning = dict(self.settings.get("alpha_compatible_tuning", {}))
         threshold = float(self.settings.get("export_price_threshold_c_per_kwh", 0.0))
@@ -69,8 +107,18 @@ class SiteExportCostGuardPolicy(PolicyModule):
             alpha_enabled = battery is not None
             alpha_ok = bool(battery is not None and battery.health.ok and battery.load_w is not None)
             if not alpha_ok:
-                target_w = 0
-                target_reason = "alpha_stale" if alpha_enabled else "alpha_disabled"
+                fallback_target_w, fallback_reason = self._stale_alpha_fallback_target(
+                    battery,
+                    state,
+                    tuning,
+                    max_stale_sec=int(tuning.get("max_stale_sec", 30)),
+                )
+                if fallback_target_w is not None and fallback_reason is not None:
+                    target_w = fallback_target_w
+                    target_reason = fallback_reason
+                else:
+                    target_w = 0
+                    target_reason = "alpha_stale" if alpha_enabled else "alpha_disabled"
             else:
                 assert battery is not None
                 pload_w = max(0, int(battery.load_w or 0))
@@ -184,6 +232,7 @@ class SiteExportCostGuardPolicy(PolicyModule):
                     target_w_f -= float(bias_w)
 
                 target_w = int(round(max(0.0, min(float(rated_w), target_w_f))))
+                state["last_alpha_live_target_w"] = int(target_w)
                 target_reason = f"pload={pload_w}W charge={desired_charge_w}W(meas={measured_charge_w}W)"
                 if auto_add_w:
                     target_reason += f"(auto+{auto_add_w}W)"
