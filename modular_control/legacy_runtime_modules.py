@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
@@ -23,6 +24,8 @@ from .interfaces import (
 from .policies import SiteExportCostGuardPolicy
 
 import control as legacy_control
+
+logger = logging.getLogger("modular_control.adapters")
 
 
 def _module_health(
@@ -199,6 +202,8 @@ class AlphaEssBatteryModule(BatteryModule):
         self._last_fetch_ts = 0.0
         self._last_success_at: datetime | None = None
         self._last_error: str | None = None
+        self._last_logged_error: str | None = None
+        self._recovered_since_error = False
 
     @classmethod
     def from_config(cls, config: ModuleConfig) -> "AlphaEssBatteryModule":
@@ -296,6 +301,13 @@ class AlphaEssBatteryModule(BatteryModule):
                     grid_export_w = abs(int(pgrid_norm))
 
             self._last_error = None
+            if self._last_logged_error is not None:
+                logger.info(
+                    "alphaess module=%s recovered sys_sn=%s",
+                    self.descriptor.module_id,
+                    sys_sn,
+                )
+                self._last_logged_error = None
             self._last_success_at = now
             self._last_state = BatteryState(
                 module_id=self.descriptor.module_id,
@@ -324,6 +336,13 @@ class AlphaEssBatteryModule(BatteryModule):
             )
         except Exception as exc:
             self._last_error = str(exc)
+            if self._last_error != self._last_logged_error:
+                logger.warning(
+                    "alphaess module=%s poll failed: %s",
+                    self.descriptor.module_id,
+                    self._last_error,
+                )
+                self._last_logged_error = self._last_error
             if self._last_state is None:
                 self._last_state = BatteryState(
                     module_id=self.descriptor.module_id,

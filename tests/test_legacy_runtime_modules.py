@@ -228,6 +228,33 @@ class LegacyRuntimeModulesTest(unittest.TestCase):
         self.assertTrue(state.health.stale)
         self.assertIn("offline", str(state.health.message))
 
+    def test_alpha_battery_module_logs_failure_and_recovery(self) -> None:
+        client = FakeAlphaClient()
+        client.fail = True
+        config = ModuleConfig(
+            id="alpha-a",
+            type="alphaess_openapi",
+            settings={
+                "app_id": "id",
+                "app_secret": "secret",
+                "sys_sn": "SYS123",
+                "min_poll_interval_sec": 0,
+            },
+        )
+        module = AlphaEssBatteryModule(
+            ModuleDescriptor(role="battery", module_id="alpha-a", module_type="alphaess_openapi", enabled=True),
+            config,
+            client=client,
+        )
+        with self.assertLogs("modular_control.adapters", level="WARNING") as captured:
+            module.poll(datetime.now(timezone.utc))
+        self.assertTrue(any("poll failed" in line for line in captured.output))
+
+        client.fail = False
+        with self.assertLogs("modular_control.adapters", level="INFO") as captured:
+            module.poll(datetime.now(timezone.utc))
+        self.assertTrue(any("recovered" in line for line in captured.output))
+
     def test_goodwe_inverter_module_reads_and_applies_limit(self) -> None:
         config = ModuleConfig(
             id="gw-a",
