@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 
 import api_server
@@ -179,6 +181,14 @@ class EventConsumersTest(unittest.TestCase):
         self.assertEqual(normalized["sources"]["goodwe"]["gen_w"], 2900)
         self.assertEqual(normalized["sources"]["goodwe"]["feed_w"], -75)
         self.assertEqual(normalized["sources"]["goodwe"]["pv_est_w"], 3200)
+
+    def test_ui_rejects_html_served_as_vendor_javascript(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "react-dom.production.min.js")
+            with open(path, "wb") as f:
+                f.write(b"<!doctype html><html><body>not js</body></html>")
+            response = ui_server._serve_static_file(path, "application/javascript; charset=utf-8")
+            self.assertEqual(response.status_code, 404)
 
 
 if __name__ == "__main__":
