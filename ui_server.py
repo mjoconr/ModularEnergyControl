@@ -723,6 +723,10 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
     .btn:hover { background: rgba(255,255,255,0.04); }
     .sel { border: 1px solid var(--border); background: rgba(255,255,255,0.02); color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
     .muted { color: var(--muted); }
+    .summaryBtn { list-style: none; }
+    .summaryBtn::-webkit-details-marker { display: none; }
+    .summaryBtn::marker { content: ''; }
+    .topMeta { display:grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
     .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
     .pill.ok { border-color: rgba(63,185,80,0.35); color: rgba(63,185,80,0.95); background: rgba(63,185,80,0.07); }
     .pill.warn { border-color: rgba(245,159,0,0.35); color: rgba(245,159,0,0.95); background: rgba(245,159,0,0.07); }
@@ -754,18 +758,23 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
   <main>
     <div class="card">
       <div class="row" style="justify-content:space-between;">
-        <div>
-          <div style="font-size:12px; opacity:0.85;">Mode: __MODE__</div>
-          <div style="font-size:12px; opacity:0.85;">DB: __DB_PATH__</div>
-          <div style="font-size:12px; opacity:0.85;">API: __API_UPSTREAM__</div>
-        </div>
+        <div class="muted" style="font-size:12px;">React dashboard</div>
         <div class="row">
           <a class="btn" href="/classic">Classic UI</a>
-          <span class="muted" style="font-size:12px;">Experimental React UI (no build step)</span>
+          <details>
+            <summary class="btn summaryBtn">UI details</summary>
+            <div class="topMeta muted" style="font-size:12px;">
+              <div>Mode: __MODE__</div>
+              <div>DB: __DB_PATH__</div>
+              <div>API: __API_UPSTREAM__</div>
+              <div>React UI (no build step)</div>
+              <div>
+                To run this UI fully offline, place React UMD files in <code>ui_static/vendor/</code>.
+                The page tries local vendor files first and falls back to CDN only if needed.
+              </div>
+            </div>
+          </details>
         </div>
-      </div>
-      <div class="muted" style="font-size:12px; margin-top:8px;">
-        Tip: To run this React UI fully offline, place React UMD files in <code>ui_static/vendor/</code> (see README). This page will try local vendor files first, and only fall back to a CDN if they are missing.
       </div>
     </div>
 
@@ -1940,6 +1949,12 @@ def _serve_static_file(abs_path: str, media_type: str) -> Response:
     except Exception:
         logger.exception("static read failed path=%s", abs_path)
         return Response(content=b"error", media_type="text/plain", status_code=500, headers={"cache-control": "no-store"})
+
+    if media_type.startswith("application/javascript"):
+        sample = data[:256].lstrip()
+        if sample.startswith(b"<!doctype") or sample.startswith(b"<html") or sample.startswith(b"<?xml"):
+            logger.warning("static vendor file looks like HTML, refusing path=%s", abs_path)
+            return Response(content=b"not found", media_type="text/plain", status_code=404, headers={"cache-control": "no-store"})
 
     return Response(
         content=data,
