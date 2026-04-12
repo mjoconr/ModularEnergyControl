@@ -1,10 +1,13 @@
-# GoodWe + Amber + AlphaESS export-cost guard
+# Modular Energy Control
 
-This project controls a **GoodWe GW5000-DNS-30** (Modbus-TCP) using:
-- **Amber** prices (import + feed-in) to decide whether exporting is financially bad
-- **AlphaESS OpenAPI** telemetry (battery SOC / pGrid / load / charge) to keep export near zero *when export would cost money*
+This project now runs through a **modular YAML-configured control runtime**.
 
-It is designed to **avoid paying to export**, while allowing normal production when feed-in is positive.
+The first migrated runtime still uses:
+- **Amber** as the market-price module
+- **AlphaESS OpenAPI** as the battery telemetry module
+- **GoodWe Modbus-TCP** as the inverter control module
+
+It is designed to avoid paying to export while moving toward a generic multi-device architecture.
 
 ---
 
@@ -19,7 +22,7 @@ pip install -r requirements.txt
 
 ### 2) Create `.env`
 
-Copy `env.example` to `.env` and fill in at least:
+Copy `env.example` to `.env` and fill in the required secrets/device values. The modular runtime loads `config.yaml` and resolves secrets from `.env`.
 
 * `AMBER_API_KEY`
 * `AMBER_SITE_ID`
@@ -34,9 +37,13 @@ cp env.example .env
 nano .env
 ```
 
-### 3) Run
+### 3) Review YAML config
 
-`start.sh` exports variables from `.env` and runs `control.py`:
+The primary runtime config is `config.yaml`. Use `config.example.yaml` as the reference copy.
+
+### 4) Run
+
+`start.sh` exports variables from `.env` and runs the modular controller:
 
 ```bash
 ./start.sh
@@ -46,38 +53,124 @@ Or run directly (make sure env vars are exported):
 
 ```bash
 set -a; source .env; set +a
-python3 control.py
+python3 modular_control_runner.py --config config.yaml
 ```
 
-### 4) Emergency 'turn limiter off'
+### 5) Emergency 'turn limiter off'
 
-`turnoff.py` writes register 256 back to 100%.
+`tools/manual/turnoff.py` writes register 256 back to 100%.
 
 ```bash
-python3 turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
+python3 tools/manual/turnoff.py --host 192.168.1.10 --port 502 --unit 247 --value 100
+```
+
+### 6) Install systemd services
+
+Use the generated systemd installer instead of copying unit files by hand:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py install
+```
+
+To install and start the full stack immediately:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py install --start
 ```
 
 ---
 
-## What the controller does (logic)
+## Current Status
 
-Every loop, it:
+- The modular runtime is the primary startup path.
+- `control.py` is still retained as a migration reference because the migrated Amber, AlphaESS, and GoodWe adapters currently reuse proven implementations from it.
+- legacy and manual development utilities have been moved under `tools/` so the repo root stays focused on live runtime entrypoints.
+- Event production now uses the generic `site` / `modules` / `decision` / `allocation` / `actuation` schema.
 
-1. **Fetches Amber current prices**
+## Runtime Model
 
-* `import` = cents/kWh you pay
-* `feedIn` = cents/kWh you receive (can be negative)
+The current modular runtime is structured as:
+
+- one active `market` module
+- zero or more `battery` modules
+- zero or more `inverter` modules
+- one `policy` module
+- one `allocator` module
+- one or more `sink` modules
+
+The first migrated built-in module types are:
+
+- `market`: `amber`
+- `battery`: `alphaess_openapi`
+- `inverter`: `goodwe_modbus`
+- `policy`: `site_export_cost_guard`
+- `allocator`: `proportional_capacity`
+- `sink`: `json_event_file`
+
+The primary runtime files are:
+
+- `config.yaml`: active modular configuration
+- `config.example.yaml`: reference modular configuration
+- `modular_control_runner.py`: modular controller entrypoint
+- `modular_control/`: contracts, bootstrap, runtime, built-ins, policy, allocator, adapters
+
+## Event Schema
+
+The controller now emits schema `2` events shaped like:
+
+- `site`
+  - aggregate totals such as generation, load, battery charge/discharge, grid import/export
+- `modules.market`
+  - active market module snapshots keyed by module id
+- `modules.batteries`
+  - normalized battery module snapshots keyed by module id
+- `modules.inverters`
+  - normalized inverter module snapshots keyed by module id
+- `decision`
+  - site-level policy output
+- `allocation`
+  - per-inverter target distribution
+- `actuation`
+  - command attempt results
+
+`ingest_to_sqlite.py`, `api_server.py`, and `ui_server.py` now understand this schema. The API/UI still synthesize a compatibility `sources` view internally so existing presentation code continues to work during migration.
+
+## Config Model
+
+`config.yaml` is now the primary operational config. The expected top-level sections are:
+
+- `site`
+- `market`
+- `batteries`
+- `inverters`
+- `policy`
+- `allocator`
+- `sinks`
+- `api`
+- `ui`
+
+`.env` is now for secrets and environment-local values referenced by the YAML file. It is no longer the primary structure for the controller itself.
+
+## What the Controller Does
+
+The migrated policy currently preserves the existing export-cost control behavior. Every loop, it:
+
+1. Fetches market prices from the active market module
+
+For the current Amber module:
+- `import` = cents/kWh you pay
+- `feedIn` = cents/kWh you receive (can be negative)
 
 2. Computes:
 
-* `export_costs = (feedIn < EXPORT_COST_THRESHOLD_C)`
+* `export_costs = (feedIn > EXPORT_COST_THRESHOLD_C)`
 
   * Default threshold is `0.0c`
-  * Meaning: if feed-in becomes negative, exporting costs money.
+  * In the current policy/fixtures, positive `feedIn` is treated as the "export costly" side of the threshold.
 
-* If you want to avoid exporting unless feed-in is above some minimum (even if it’s still positive), set `EXPORT_COST_THRESHOLD_C` to that value (e.g. `1.0`).
+* If you want the controller to start limiting only above a higher feed-in price, raise `EXPORT_COST_THRESHOLD_C` (for example `1.0`).
 
-3. **Fail-safe behaviour**
+3. Applies fail-safe behaviour
 
 * If Amber is stale/unavailable beyond `AMBER_MAX_STALE_SEC`, the script assumes exporting **may** be costly.
 * If exporting is assumed costly AND AlphaESS data is stale/unavailable, it sets GoodWe output to **0%** (stop generation) to avoid accidental export.
@@ -86,7 +179,7 @@ Every loop, it:
 
 ## Control behaviour when export would cost money
 
-When `export_costs=True` (i.e. `feedIn < EXPORT_COST_THRESHOLD_C`), the controller aims to keep **grid export near zero** by limiting the GW5000 to roughly:
+When `export_costs=True` (i.e. `feedIn > EXPORT_COST_THRESHOLD_C`), the controller aims to keep **grid export near zero** by limiting the GW5000 to roughly:
 
 * **target PV** ≈ `pload + battery_charge` (then trimmed using `pGrid` feedback)
 * a small **import bias** is applied to avoid tiny accidental exports *only when the battery is full* (`ALPHAESS_GRID_IMPORT_BIAS_W`).
@@ -205,8 +298,8 @@ Tune with:
 
 * Confirm your pricing sign:
 
-  * feedIn > 0 should mean you’re paid
-  * feedIn < 0 means you pay
+  * the current modular policy treats `feedIn > EXPORT_COST_THRESHOLD_C` as the limiting condition
+  * if your tariff semantics are the opposite, the code and fixtures need to be changed together
 * `EXPORT_COST_THRESHOLD_C` should usually be `0.0`
 
 ### `pGrid looks wrong`
@@ -249,66 +342,29 @@ Settings (all optional):
 
 ---
 
-## Safety note
+## Safety Note
 
 This controller can materially affect inverter output.
 Test carefully, start with conservative settings, and monitor logs when making changes.
-
-
 
 ---
 
 ## Stack (JSON export ➜ SQLite ➜ API+SSE ➜ UI)
 
-This repository can run as four small processes:
+The deployed stack is:
 
-1) **control.py** (controller) writes 1 JSON file per loop into `EVENT_EXPORT_DIR`.
-2) **ingest_to_sqlite.py** watches that directory and imports events into SQLite (`INGEST_DB_PATH`).
-3) **api_server.py** exposes a small HTTP API + **SSE** stream backed by SQLite.
-4) **ui_server.py** serves a simple live web UI that connects to the API.
+1. `modular_control_runner.py` writes one JSON event per loop into `export/events`
+2. `ingest_to_sqlite.py` imports those events into SQLite
+3. `api_server.py` serves the event stream and stored history
+4. `ui_server.py` serves the live UI
 
-### Controlling SQLite size
-
-There are two levers:
-
-1) **Raw payload inclusion** (in `control.py`)
-
-Large upstream payloads (Amber raw price/usage arrays, Alpha raw response) can explode the DB size if stored on every loop.
-
-Use:
-
-* `EVENT_EXPORT_AMBER_RAW_MODE=on_change` (default)
-* `EVENT_EXPORT_ALPHA_RAW_MODE=on_change` (default)
-
-2) **Retention / de-duplication** (in `ingest_to_sqlite.py`)
-
-* Keep full events for 48h, then slim older rows: `INGEST_RETENTION_FULL_HOURS=48`
-* Optionally delete very old rows: `INGEST_RETENTION_DELETE_AFTER_DAYS=30`
-* Optionally reduce the number of stored rows by skipping near-identical consecutive events:
-
-  * `INGEST_DEDUP_ENABLED=1`
-  * `INGEST_DEDUP_FORCE_SEC=30` (keep a heartbeat event for the UI)
-  * `INGEST_DEDUP_MODE=telemetry|decision|decision_only`
-    * `telemetry` keeps power readings (more rows, more detail)
-    * `decision` stores mostly decision/limits + prices + SOC (fewer rows; recommended)
-    * `decision_only` stores mostly decision/limits + prices (fewest rows)
-  * Tune telemetry sensitivity with `INGEST_DEDUP_WATT_STEP`, `INGEST_DEDUP_PRICE_STEP`, `INGEST_DEDUP_SOC_STEP`
-  * `INGEST_STATS_EVERY_SEC=60` emits a periodic stats line (`inserted` vs `skipped`) to confirm dedupe is working
-
-Note: SQLite files usually do **not** shrink after deletes/updates until you run `VACUUM`:
-
-```bash
-set -a; source .env; set +a
-python3 ingest_to_sqlite.py --vacuum
-```
-
-### Run without systemd (dev/test)
+### Run Without systemd
 
 In one terminal:
 
 ```bash
 set -a; source .env; set +a
-python3 control.py
+python3 modular_control_runner.py --config config.yaml
 ```
 
 In a second terminal:
@@ -332,11 +388,26 @@ set -a; source .env; set +a
 python3 ui_server.py
 ```
 
+### Controlling SQLite Size
 
+`ingest_to_sqlite.py` can:
 
-### React UI offline (no CDN)
+- keep full events for a bounded window: `INGEST_RETENTION_FULL_HOURS`
+- delete very old rows: `INGEST_RETENTION_DELETE_AFTER_DAYS`
+- de-duplicate near-identical events: `INGEST_DEDUP_ENABLED`
+- keep periodic heartbeat rows: `INGEST_DEDUP_FORCE_SEC`
+- tune dedupe sensitivity: `INGEST_DEDUP_WATT_STEP`, `INGEST_DEDUP_PRICE_STEP`, `INGEST_DEDUP_SOC_STEP`
 
-The main UI (`/`) is a React page, but `ui_server.py` does **not** require a build step.
+To compact the database file:
+
+```bash
+set -a; source .env; set +a
+python3 ingest_to_sqlite.py --vacuum
+```
+
+### React UI Offline (No CDN)
+
+The main UI (`/`) is a React page, but `ui_server.py` does not require a build step.
 
 By default, it tries to load React + ReactDOM from **local vendor files** first:
 
@@ -347,7 +418,7 @@ If those files are missing, it falls back to loading them from a public CDN.
 
 To run fully offline, copy those two files into `ui_static/vendor/` (you can download them once on any machine with internet access, then copy them to the Pi).
 
-The Classic UI at `/classic` never uses a CDN.
+The classic UI at `/classic` never uses a CDN.
 
 If you **never** want the UI to reach out to the internet, set:
 
@@ -364,65 +435,71 @@ Then open:
 
 ### Notes
 
-- **Atomic export**: `control.py` writes `*.json.tmp` then renames to `*.json`, so the ingest process never sees partial files.
-- **Idempotent import**: events have `event_id` and SQLite enforces uniqueness so re-running the ingester is safe.
-- **CORS**: only required when `UI_PROXY_API=0` (browser connects directly to the API on a different origin).
+- Atomic export is preserved: the controller writes `*.json.tmp` then renames to `*.json`
+- Import is idempotent because events have stable `event_id` values
+- CORS is only required when `UI_PROXY_API=0`
 
 ---
 
 ## systemd
 
-Example unit files are provided in `systemd/`.
+Use `tools/manual/manage_systemd.py` to generate, install, or remove the systemd units with the correct repo path, `.env` path, and service user/group.
 
-Typical install (system services):
-
-```bash
-sudo mkdir -p /etc/systemd/system
-sudo cp systemd/*.service systemd/*.target /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now goodwe-stack.target
-```
-
-**Important:** edit the unit files first to match:
-
-- your project path (default assumes `/home/pi/goodwe_local_control`)
-- your venv python path
-- the `.env` file location
-
-```
-
----
-
-## Controlling log + SQLite growth
-
-### Raw payloads in events
-
-Each control-loop iteration writes an event JSON record. Some upstream fields can be very large:
-
-- `sources.amber.raw_prices` / `sources.amber.raw_usage`
-- `sources.alpha.raw`
-
-To avoid storing these large payloads on every loop, configure:
-
-- `EVENT_EXPORT_AMBER_RAW_MODE` = `always` | `on_change` | `never`
-- `EVENT_EXPORT_ALPHA_RAW_MODE` = `always` | `on_change` | `never`
-
-Recommended defaults are `on_change` for both.
-
-### SQLite retention
-
-`ingest_to_sqlite.py` can automatically slim and/or delete old rows:
-
-- `INGEST_RETENTION_FULL_HOURS` (default 48): events older than this will have the large raw payload fields removed (but key telemetry + decision fields remain)
-- `INGEST_RETENTION_DELETE_AFTER_DAYS` (default 30): delete very old events entirely (set 0 to disable)
-
-Note: deleting/slimming rows reduces future growth, but the SQLite file may not shrink until you run **VACUUM**.
-
-### VACUUM
-
-To compact the DB file:
+Preview the generated unit files:
 
 ```bash
-set -a; source .env; set +a
-python3 ingest_to_sqlite.py --vacuum
+python3 tools/manual/manage_systemd.py render
 ```
+
+Install them as system services:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py install
+```
+
+Install and start the stack:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py install --start
+```
+
+Install for a specific service account:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py --service-user pi --service-group pi install --start
+```
+
+Remove installed units cleanly:
+
+```bash
+sudo python3 tools/manual/manage_systemd.py remove
+```
+
+The script writes:
+
+- `modular-energy-control.service`
+- `modular-energy-ingest.service`
+- `modular-energy-api.service`
+- `modular-energy-ui.service`
+- `modular-energy-stack.target`
+
+Default install behavior:
+
+- installs into `/etc/systemd/system`
+- runs `systemctl daemon-reload`
+- enables `modular-energy-stack.target`
+
+You can override paths with:
+
+- `--install-dir`
+- `--env-file`
+- `--systemd-dir`
+- `--service-user`
+- `--service-group`
+
+## Migration Notes
+
+- `control.py` is not the primary runtime anymore.
+- The modular runtime still reuses proven Amber, AlphaESS, and GoodWe implementations from `control.py`.
+- The API/UI compatibility layer still synthesizes a legacy-style `sources` view internally.
+- The remaining migration work is mostly documentation and eventual retirement of the legacy reference path once the modular adapters no longer import it.

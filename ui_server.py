@@ -10,6 +10,7 @@ import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from logging_setup import setup_logging
+from modular_control.event_views import normalize_event_payload
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse, RedirectResponse
@@ -78,7 +79,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "ui_static")
 VENDOR_DIR = os.path.join(STATIC_DIR, "vendor")
 
-app = FastAPI(title="GoodWe Control UI")
+app = FastAPI(title="Modular Energy Control UI")
 _httpx_client = None  # created lazily on first request
 
 
@@ -268,7 +269,7 @@ def _extract_display(latest: Optional[Dict[str, Any]]) -> Dict[str, str]:
     if not latest:
         return out
 
-    data = latest.get("data") or {}
+    data = normalize_event_payload(latest.get("data") or {})
     sources = (data.get("sources") or {}) if isinstance(data, dict) else {}
     decision = (data.get("decision") or {}) if isinstance(data, dict) else {}
     act = (data.get("actuation") or {}) if isinstance(data, dict) else {}
@@ -327,7 +328,7 @@ _HTML_TEMPLATE = """<!doctype html>
   <meta http-equiv="Cache-Control" content="no-store" />
   <meta http-equiv="Pragma" content="no-cache" />
   __META_REFRESH__
-  <title>GoodWe Control - Live</title>
+  <title>Modular Energy Control - Live</title>
   <style>
     body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #0b0f14; color: #e6edf3; }
     header { padding: 12px 16px; border-bottom: 1px solid #202938; display: flex; gap: 12px; align-items: baseline; }
@@ -352,7 +353,7 @@ _HTML_TEMPLATE = """<!doctype html>
 </head>
 <body data-build="__BUILD__" data-mode="__MODE__">
   <header>
-    <h1>GoodWe Control - Live</h1>
+    <h1>Modular Energy Control - Live</h1>
     <div class="status" id="status">__STATUS__</div>
     <div class="build">build: __BUILD__</div>
   </header>
@@ -694,7 +695,7 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Cache-Control" content="no-store" />
   <meta http-equiv="Pragma" content="no-cache" />
-  <title>GoodWe Control - React</title>
+  <title>Modular Energy Control - React</title>
   <style>
     :root {
       --bg: #0b0f14;
@@ -722,6 +723,10 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
     .btn:hover { background: rgba(255,255,255,0.04); }
     .sel { border: 1px solid var(--border); background: rgba(255,255,255,0.02); color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
     .muted { color: var(--muted); }
+    .summaryBtn { list-style: none; }
+    .summaryBtn::-webkit-details-marker { display: none; }
+    .summaryBtn::marker { content: ''; }
+    .topMeta { display:grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
     .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
     .pill.ok { border-color: rgba(63,185,80,0.35); color: rgba(63,185,80,0.95); background: rgba(63,185,80,0.07); }
     .pill.warn { border-color: rgba(245,159,0,0.35); color: rgba(245,159,0,0.95); background: rgba(245,159,0,0.07); }
@@ -745,7 +750,7 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
 </head>
 <body data-build="__BUILD__" data-mode="__MODE__">
   <header>
-    <h1>GoodWe Control</h1>
+    <h1>Modular Energy Control</h1>
     <div class="status" id="status">loading…</div>
     <div class="build">build: __BUILD__</div>
   </header>
@@ -753,18 +758,23 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
   <main>
     <div class="card">
       <div class="row" style="justify-content:space-between;">
-        <div>
-          <div style="font-size:12px; opacity:0.85;">Mode: __MODE__</div>
-          <div style="font-size:12px; opacity:0.85;">DB: __DB_PATH__</div>
-          <div style="font-size:12px; opacity:0.85;">API: __API_UPSTREAM__</div>
-        </div>
+        <div class="muted" style="font-size:12px;">React dashboard</div>
         <div class="row">
           <a class="btn" href="/classic">Classic UI</a>
-          <span class="muted" style="font-size:12px;">Experimental React UI (no build step)</span>
+          <details>
+            <summary class="btn summaryBtn">UI details</summary>
+            <div class="topMeta muted" style="font-size:12px;">
+              <div>Mode: __MODE__</div>
+              <div>DB: __DB_PATH__</div>
+              <div>API: __API_UPSTREAM__</div>
+              <div>React UI (no build step)</div>
+              <div>
+                To run this UI fully offline, place React UMD files in <code>ui_static/vendor/</code>.
+                The page tries local vendor files first and falls back to CDN only if needed.
+              </div>
+            </div>
+          </details>
         </div>
-      </div>
-      <div class="muted" style="font-size:12px; margin-top:8px;">
-        Tip: To run this React UI fully offline, place React UMD files in <code>ui_static/vendor/</code> (see README). This page will try local vendor files first, and only fall back to a CDN if they are missing.
       </div>
     </div>
 
@@ -1940,6 +1950,12 @@ def _serve_static_file(abs_path: str, media_type: str) -> Response:
         logger.exception("static read failed path=%s", abs_path)
         return Response(content=b"error", media_type="text/plain", status_code=500, headers={"cache-control": "no-store"})
 
+    if media_type.startswith("application/javascript"):
+        sample = data[:256].lstrip()
+        if sample.startswith(b"<!doctype") or sample.startswith(b"<html") or sample.startswith(b"<?xml"):
+            logger.warning("static vendor file looks like HTML, refusing path=%s", abs_path)
+            return Response(content=b"not found", media_type="text/plain", status_code=404, headers={"cache-control": "no-store"})
+
     return Response(
         content=data,
         media_type=media_type,
@@ -1974,7 +1990,7 @@ def classic_index(request: Request) -> HTMLResponse:
 
     rows_html: List[str] = []
     for e in recent:
-        data = e.get("data") or {}
+        data = normalize_event_payload(e.get("data") or {})
         sources = (data.get("sources") or {}) if isinstance(data, dict) else {}
         amber = sources.get("amber") or {}
         feedin = amber.get("feedin_c")

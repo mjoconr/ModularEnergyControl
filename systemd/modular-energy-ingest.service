@@ -1,0 +1,15 @@
+[Unit]
+Description=Modular Energy Control event ingester (JSON -> SQLite)
+After=modular-energy-control.service
+Wants=modular-energy-control.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/pi/modular_energy_control
+EnvironmentFile=/home/pi/modular_energy_control/.env
+ExecStart=/home/pi/modular_energy_control/.venv/bin/python /home/pi/modular_energy_control/ingest_to_sqlite.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=modular-energy-stack.target

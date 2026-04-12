@@ -1,0 +1,15 @@
+[Unit]
+Description=Modular Energy Control UI
+After=modular-energy-api.service
+Wants=modular-energy-api.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/pi/modular_energy_control
+EnvironmentFile=/home/pi/modular_energy_control/.env
+ExecStart=/home/pi/modular_energy_control/.venv/bin/python /home/pi/modular_energy_control/ui_server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=modular-energy-stack.target

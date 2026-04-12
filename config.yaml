@@ -1,0 +1,106 @@
+site:
+  name: Example Site
+  timezone: Australia/Adelaide
+  loop_interval_sec: 2
+
+market:
+  id: amber-main
+  type: amber
+  enabled: true
+  api_key: ${AMBER_API_KEY}
+  site_id: ${AMBER_SITE_ID}
+  resolution_min: 5
+  fetch_usage: true
+  usage_resolution_min: 5
+  max_stale_sec: 900
+
+batteries:
+  - id: alpha-main
+    type: alphaess_openapi
+    enabled: true
+    app_id: ${ALPHAESS_APP_ID}
+    app_secret: ${ALPHAESS_APP_SECRET}
+    sys_sn: ${ALPHAESS_SYS_SN}
+    unit_index: 1
+    verify_ssl: true
+    max_stale_sec: 30
+    poll_timeout_sec: 12
+    min_poll_interval_sec: 5
+    pbat_idle_threshold_w: 50
+    sign_convention:
+      pbat_positive_is_charge: true
+      pgrid_positive_is_import: false
+
+inverters:
+  - id: goodwe-main
+    type: goodwe_modbus
+    enabled: true
+    host: ${GOODWE_HOST}
+    unit: ${GOODWE_UNIT:-247}
+    rated_w: 5000
+    priority: 100
+    timeout_sec: 3
+    retries: 3
+    runtime_profile: auto
+    runtime_optional_retry_sec: 300
+    reconnect:
+      on_error: true
+      min_backoff_sec: 1
+      max_backoff_sec: 30
+    limit_mode:
+      type: active_pct
+      export_switch_reg: 291
+      export_pct_reg: 292
+      export_pct10_reg: 293
+      active_pct_reg: 256
+      always_enabled: true
+
+policy:
+  id: export-guard
+  type: site_export_cost_guard
+  enabled: true
+  export_price_threshold_c_per_kwh: 0.0
+  goodwe_always_enabled: true
+  limit_smoothing: 0.2
+  alpha_compatible_tuning:
+    pbat_idle_threshold_w: 50
+    full_soc_pct: 99.5
+    pgrid_autodetect: true
+    grid_feedback_gain: 1.0
+    grid_import_bias_full_w: 50
+    grid_import_bias_not_full_w: 0
+    avoid_discharge_when_full: true
+    avoid_discharge_boost_max_w: 300
+    auto_charge_below_soc_pct: 99.5
+    auto_charge_w: 1500
+    auto_charge_max_w: 3000
+    export_allow_w: 50
+    charge_seek_enable: true
+    charge_seek_interval_sec: 10
+    charge_seek_step_w: 100
+    charge_seek_max_w: 3000
+    charge_seek_max_offset_w: 1500
+    charge_seek_max_step_w: 2000
+    charge_seek_reduce_gain: 1.0
+
+allocator:
+  id: proportional-capacity
+  type: proportional_capacity
+  enabled: true
+  rebalance_on_unhealthy: true
+
+sinks:
+  - id: event-file
+    type: json_event_file
+    enabled: true
+    event_dir: export/events
+
+api:
+  db_path: data/events.sqlite3
+  host: 127.0.0.1
+  port: 8001
+
+ui:
+  host: 0.0.0.0
+  port: 8000
+  proxy_api: true

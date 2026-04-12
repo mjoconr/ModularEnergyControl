@@ -1,0 +1,187 @@
+[
+  {
+    "name": "export_allowed_when_feedin_negative",
+    "amber": {
+      "ok": true,
+      "feed_c": -1.0,
+      "present": true
+    },
+    "alpha": {
+      "enabled": true,
+      "ok": true,
+      "pload_w": 1200,
+      "charge_w": 300,
+      "soc_pct": 80.0,
+      "batt_state": "charging",
+      "pgrid_w": -150,
+      "pgrid_w_raw": -150,
+      "grid_import_w": 0,
+      "grid_export_w": 150,
+      "pbat_w": 300
+    },
+    "runtime": {
+      "gen_w": 2000
+    },
+    "expected": {
+      "amber_state": "ok",
+      "export_costs": false,
+      "target_w": 5000,
+      "want_pct": 100,
+      "want_enabled": 1,
+      "reason": "export_allowed"
+    }
+  },
+  {
+    "name": "stale_market_uses_alpha_control",
+    "amber": {
+      "ok": false,
+      "present": true
+    },
+    "alpha": {
+      "enabled": true,
+      "ok": true,
+      "pload_w": 800,
+      "charge_w": 200,
+      "soc_pct": 70.0,
+      "batt_state": "charging",
+      "pgrid_w": 0,
+      "pgrid_w_raw": null,
+      "grid_import_w": 0,
+      "grid_export_w": 0,
+      "pbat_w": 200
+    },
+    "runtime": {
+      "gen_w": 1000
+    },
+    "expected": {
+      "amber_state": "stale",
+      "export_costs": true,
+      "target_w": 1000,
+      "want_pct": 20,
+      "want_enabled": 1,
+      "reason": "pload=800W charge=200W(meas=200W) full=False bias=0W"
+    }
+  },
+  {
+    "name": "stale_market_and_stale_alpha_fails_closed",
+    "amber": {
+      "ok": false,
+      "present": true
+    },
+    "alpha": {
+      "enabled": true,
+      "ok": false
+    },
+    "expected": {
+      "amber_state": "stale",
+      "export_costs": true,
+      "target_w": 0,
+      "want_pct": 0,
+      "want_enabled": 1,
+      "reason": "alpha_stale"
+    }
+  },
+  {
+    "name": "positive_feedin_is_treated_as_export_costly",
+    "amber": {
+      "ok": true,
+      "feed_c": 5.0,
+      "present": true
+    },
+    "alpha": {
+      "enabled": true,
+      "ok": true,
+      "pload_w": 1000,
+      "charge_w": 0,
+      "soc_pct": 65.0,
+      "batt_state": "idle",
+      "pgrid_w": 0,
+      "pgrid_w_raw": null,
+      "grid_import_w": 0,
+      "grid_export_w": 0,
+      "pbat_w": 0
+    },
+    "runtime": {
+      "gen_w": 1000
+    },
+    "expected": {
+      "amber_state": "ok",
+      "export_costs": true,
+      "target_w": 2500,
+      "want_pct": 50,
+      "want_enabled": 1,
+      "reason": "pload=1000W charge=1500W(meas=0W)(auto+1500W) full=False bias=0W"
+    }
+  },
+  {
+    "name": "full_battery_discharge_is_offset",
+    "amber": {
+      "ok": true,
+      "feed_c": 3.0,
+      "present": true
+    },
+    "alpha": {
+      "enabled": true,
+      "ok": true,
+      "pload_w": 900,
+      "charge_w": 0,
+      "soc_pct": 100.0,
+      "batt_state": "idle",
+      "pgrid_w": 0,
+      "pgrid_w_raw": null,
+      "grid_import_w": 0,
+      "grid_export_w": 0,
+      "pbat_w": -200
+    },
+    "runtime": {
+      "gen_w": 1200
+    },
+    "expected": {
+      "amber_state": "ok",
+      "export_costs": true,
+      "target_w": 1100,
+      "want_pct": 22,
+      "want_enabled": 1,
+      "reason": "pload=900W charge=0W(meas=0W) full=True bias=0W avoid_discharge=+200W"
+    }
+  },
+  {
+    "name": "charge_seek_and_pgrid_autodetect_flip_are_preserved",
+    "config": {
+      "alphaess_auto_charge_w": 0
+    },
+    "amber": {
+      "ok": true,
+      "feed_c": 2.0,
+      "present": true
+    },
+    "alpha": {
+      "enabled": true,
+      "ok": true,
+      "pload_w": 1000,
+      "charge_w": 0,
+      "soc_pct": 90.0,
+      "batt_state": "idle",
+      "pgrid_w": 300,
+      "pgrid_w_raw": 300,
+      "grid_import_w": 300,
+      "grid_export_w": 0,
+      "pbat_w": 0
+    },
+    "runtime": {
+      "gen_w": 2000
+    },
+    "state": {
+      "charge_seek_w": 0.0,
+      "elapsed_since_seek_update_sec": 20.0
+    },
+    "expected": {
+      "amber_state": "ok",
+      "export_costs": true,
+      "target_w": 700,
+      "want_pct": 14,
+      "want_enabled": 1,
+      "reason": "pload=1000W charge=0W(meas=0W) full=False bias=0W seek_off=0W exp=300W allow=50W pgrid_sign=flip"
+    }
+  }
+]

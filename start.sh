@@ -3,4 +3,4 @@ source .venv/bin/activate
 set -a
 source .env
 set +a
-python3 control.py
+python3 modular_control_runner.py --config config.yaml

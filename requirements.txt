@@ -9,7 +9,6 @@ charset-normalizer
 frozenlist
 idna
 multidict
-pkg-resources
 propcache
 pymodbus
 requests
@@ -21,3 +20,5 @@ yarl
 fastapi
 uvicorn
 httpx
+PyYAML
+pytest

@@ -1,0 +1,16 @@
+[Unit]
+Description=Modular energy control loop
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust these paths to match your install
+WorkingDirectory=/home/pi/modular_energy_control
+EnvironmentFile=/home/pi/modular_energy_control/.env
+ExecStart=/home/pi/modular_energy_control/.venv/bin/python /home/pi/modular_energy_control/modular_control_runner.py --config /home/pi/modular_energy_control/config.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=modular-energy-stack.target

@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 import argparse
 import os
+import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 
 def _u16_to_i16(u: int) -> int:
