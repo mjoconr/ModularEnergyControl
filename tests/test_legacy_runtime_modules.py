@@ -34,8 +34,11 @@ class FakeAmberClient:
 class FakeAlphaClient:
     def __init__(self):
         self.fail = False
+        self.fail_list = False
 
     def get_ess_list(self):
+        if self.fail_list:
+            raise RuntimeError("alpha list offline")
         return [{"sysSn": "SYS123"}]
 
     def get_last_power_data(self, sys_sn: str):
@@ -202,6 +205,28 @@ class LegacyRuntimeModulesTest(unittest.TestCase):
         self.assertFalse(stale.health.ok)
         self.assertTrue(stale.health.stale)
         self.assertEqual(stale.health.age_s, 31)
+
+    def test_alpha_battery_module_does_not_crash_init_when_site_list_times_out(self) -> None:
+        client = FakeAlphaClient()
+        client.fail_list = True
+        config = ModuleConfig(
+            id="alpha-a",
+            type="alphaess_openapi",
+            settings={
+                "app_id": "id",
+                "app_secret": "secret",
+                "sys_sn": "1",
+            },
+        )
+        module = AlphaEssBatteryModule(
+            ModuleDescriptor(role="battery", module_id="alpha-a", module_type="alphaess_openapi", enabled=True),
+            config,
+            client=client,
+        )
+        state = module.poll(datetime.now(timezone.utc))
+        self.assertFalse(state.health.ok)
+        self.assertTrue(state.health.stale)
+        self.assertIn("offline", str(state.health.message))
 
     def test_goodwe_inverter_module_reads_and_applies_limit(self) -> None:
         config = ModuleConfig(

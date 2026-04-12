@@ -191,7 +191,10 @@ class AlphaEssBatteryModule(BatteryModule):
             timeout_sec=self.timeout_sec,
             verify_ssl=self.verify_ssl,
         )
-        self.sys_sn = self._resolve_sys_sn(str(settings.get("sys_sn", "")), int(settings.get("unit_index", 1)))
+        self._requested_sys_sn = str(settings.get("sys_sn", ""))
+        self._unit_index = int(settings.get("unit_index", 1))
+        direct_sys_sn = self._requested_sys_sn.strip()
+        self.sys_sn: str | None = None if (not direct_sys_sn or direct_sys_sn.isdigit() or direct_sys_sn == "...") else direct_sys_sn
         self._last_state: BatteryState | None = None
         self._last_fetch_ts = 0.0
         self._last_success_at: datetime | None = None
@@ -248,12 +251,19 @@ class AlphaEssBatteryModule(BatteryModule):
                     return str(value)
         raise RuntimeError("Unable to resolve AlphaESS sysSn")
 
+    def _get_resolved_sys_sn(self) -> str:
+        if self.sys_sn:
+            return self.sys_sn
+        self.sys_sn = self._resolve_sys_sn(self._requested_sys_sn, self._unit_index)
+        return self.sys_sn
+
     def poll(self, now: datetime) -> BatteryState:
         now_ts = now.timestamp()
         if self._last_state is not None and (now_ts - self._last_fetch_ts) < float(self.min_poll_interval_sec):
             return self._state_with_age(self._last_state, now, message=self._last_error)
         try:
-            raw = self.client.get_last_power_data(self.sys_sn)
+            sys_sn = self._get_resolved_sys_sn()
+            raw = self.client.get_last_power_data(sys_sn)
             pload = legacy_control._to_int_w(legacy_control._ci_get(raw, "pLoad", "pload", "load", "loadPower"))
             pbat = legacy_control._to_int_w(legacy_control._ci_get(raw, "pBat", "pbat", "bat", "battery", "batteryPower"))
             pgrid = legacy_control._to_int_w(legacy_control._ci_get(raw, "pGrid", "pgrid", "grid", "gridPower"))
@@ -302,7 +312,7 @@ class AlphaEssBatteryModule(BatteryModule):
                 state=state,
                 supports_commands=False,
                 metrics={
-                    "sys_sn": self.sys_sn,
+                    "sys_sn": sys_sn,
                     "pbat_w_raw": pbat,
                     "pgrid_w_raw": pgrid,
                     "pgrid_w": pgrid_norm,
