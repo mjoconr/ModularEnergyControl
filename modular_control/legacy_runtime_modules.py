@@ -12,6 +12,7 @@ from .contracts import (
     BatteryState,
     InverterState,
     MarketSignal,
+    ModuleCapabilities,
     ModuleHealth,
 )
 from .events import event_to_dict
@@ -337,6 +338,17 @@ class AlphaEssBatteryModule(BatteryModule):
                 grid_export_w=grid_export_w,
                 state=state,
                 supports_commands=False,
+                capabilities=ModuleCapabilities(
+                    telemetry=("battery_soc", "battery_power", "site_load", "site_grid", "pv_power"),
+                    commands=(),
+                    transport="https",
+                ),
+                telemetry={
+                    "site_power_role": "primary",
+                    "provides_site_load": True,
+                    "provides_site_grid": True,
+                    "provides_battery_soc": True,
+                },
                 metrics={
                     "sys_sn": sys_sn,
                     "pbat_w_raw": pbat,
@@ -373,6 +385,12 @@ class AlphaEssBatteryModule(BatteryModule):
                     enabled=self.descriptor.enabled,
                     health=_module_health(ok=False, stale=True, message=self._last_error, age_s=None, observed_at=now),
                     supports_commands=False,
+                    capabilities=ModuleCapabilities(
+                        telemetry=("battery_soc", "battery_power", "site_load", "site_grid"),
+                        commands=(),
+                        transport="https",
+                    ),
+                    telemetry={"site_power_role": "primary"},
                     metrics={"sys_sn": self.sys_sn, "age_s": None},
                     raw=None,
                 )
@@ -480,6 +498,15 @@ class GoodWeInverterModule(InverterModule):
             current_limit_enabled=bool(current_limit.get("enabled")) if current_limit.get("enabled") is not None else None,
             available_w=runtime.pv_power_est_w,
             priority=self.priority,
+            capabilities=ModuleCapabilities(
+                telemetry=("generation_power", "feed_power", "available_generation"),
+                commands=("set_generation_limit_pct",),
+                transport="modbus_tcp",
+            ),
+            telemetry={
+                "provides_generation_power": True,
+                "provides_available_generation": True,
+            },
             metrics={
                 "pv_est_w": runtime.pv_power_est_w,
                 "pwr_limit_fn": runtime.power_limit_fn,

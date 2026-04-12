@@ -30,6 +30,37 @@ batteries:
     sign_convention:
       pbat_positive_is_charge: false
       pgrid_positive_is_import: false
+  # - id: smile5-main
+  #   type: alphaess_smile5_modbus
+  #   enabled: true
+  #   max_stale_sec: 30
+  #   battery_idle_threshold_w: 50
+  #   transport:
+  #     type: tcp
+  #     host: 192.168.1.50
+  #     port: 502
+  #     unit: 1
+  #     timeout_sec: 3
+  #   register_map:
+  #     fields:
+  #       # Source of truth in this repo: docs/AlphaESS_Registers.csv
+  #       # AlphaESS / Alpha2MQTT terms:
+  #       # - REG_GRID_METER_R_TOTAL_ACTIVE_POWER_1 (+import, -export)
+  #       grid_power_w: { address: 33, width: 2, signed: true }
+  #       battery_voltage_v: { address: 256, scale: 10 }       # REG_BATTERY_HOME_R_VOLTAGE
+  #       battery_current_a: { address: 257, signed: true, scale: 10 }  # REG_BATTERY_HOME_R_CURRENT
+  #       soc_pct: { address: 258, scale: 10 }                 # REG_BATTERY_HOME_R_SOC
+  #       battery_capacity_kwh: { address: 281, scale: 10 }    # REG_BATTERY_HOME_R_BATTERY_CAPACITY
+  #       # REG_BATTERY_HOME_R_BATTERY_POWER uses -charge, +discharge.
+  #       battery_power_raw_w: { address: 294, signed: true }
+  #       # REG_INVERTER_HOME_R_POWER_TOTAL_1
+  #       pv_power_w: { address: 1036, width: 2, signed: true }
+  #   # Future control work will likely use dispatch registers such as:
+  #   # REG_DISPATCH_RW_DISPATCH_START (0x0880 / 2176)
+  #   # REG_DISPATCH_RW_ACTIVE_POWER_1 (0x0881 / 2177)
+  #   # REG_DISPATCH_RW_DISPATCH_MODE (0x0885 / 2181)
+  #   # REG_DISPATCH_RW_DISPATCH_SOC (0x0886 / 2182)
+  #   # REG_DISPATCH_RW_DISPATCH_TIME_1 (0x0887 / 2183)
 
 inverters:
   - id: goodwe-main
@@ -62,6 +93,31 @@ policy:
   export_price_threshold_c_per_kwh: 0.0
   goodwe_always_enabled: true
   limit_smoothing: 0.2
+  tuning:
+    battery_idle_threshold_w: 50
+    battery_max_stale_sec: 60
+    battery_full_soc_pct: 99.8
+    site_grid_power_autodetect: true
+    site_grid_feedback_gain: 0.2
+    grid_import_bias_full_w: 0
+    grid_import_bias_not_full_w: 0
+    avoid_battery_discharge_when_full: true
+    avoid_battery_discharge_boost_max_w: 300
+    battery_auto_charge_below_soc_pct: 99.8
+    battery_auto_charge_w: 5000
+    battery_auto_charge_max_w: 5000
+    export_allow_w: 50
+    charge_seek_enable: true
+    charge_seek_interval_sec: 10
+    charge_seek_step_w: 100
+    charge_seek_max_w: 3000
+    charge_seek_max_offset_w: 1500
+    charge_seek_max_step_w: 2000
+    charge_seek_reduce_gain: 1.0
+    stale_hold_last_target_sec: 120
+    stale_hold_max_soc_pct: 90
+    stale_hold_derate_pct: 15
+    stale_hold_charge_cap_w: 5000
   alpha_compatible_tuning:
     pbat_idle_threshold_w: 50
     max_stale_sec: 60

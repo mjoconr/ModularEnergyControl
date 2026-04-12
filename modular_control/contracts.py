@@ -33,6 +33,13 @@ class ModuleRuntimeData:
 
 
 @dataclass(frozen=True)
+class ModuleCapabilities:
+    telemetry: tuple[str, ...] = ()
+    commands: tuple[str, ...] = ()
+    transport: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class MarketSignal:
     module_id: str
     module_type: str
@@ -62,6 +69,8 @@ class BatteryState:
     grid_export_w: Optional[int] = None
     state: Optional[str] = None
     supports_commands: bool = False
+    capabilities: ModuleCapabilities = field(default_factory=ModuleCapabilities)
+    telemetry: dict[str, Any] = field(default_factory=dict)
     metrics: dict[str, Any] = field(default_factory=dict)
     raw: Optional[dict[str, Any]] = None
 
@@ -79,6 +88,8 @@ class InverterState:
     current_limit_enabled: Optional[bool] = None
     available_w: Optional[int] = None
     priority: int = 100
+    capabilities: ModuleCapabilities = field(default_factory=ModuleCapabilities)
+    telemetry: dict[str, Any] = field(default_factory=dict)
     metrics: dict[str, Any] = field(default_factory=dict)
     raw: Optional[dict[str, Any]] = None
 
