@@ -1498,7 +1498,6 @@ function EventTable(props) {
     var site = readSite(latest);
     var feedShown = feedInShown(site.feedC);
     var feedColor = feedShown === null ? 'var(--text)' : (feedShown < 0 ? 'var(--bad)' : 'var(--ok)');
-    var stopBelow = site.threshold === null ? null : -site.threshold;
     var mode = site.exportCosts ? 'Holding export near zero' : 'Export allowed';
     var modeKind = site.exportCosts ? 'warn' : 'ok';
     return e('div', null,
@@ -1525,7 +1524,7 @@ function EventTable(props) {
             ),
             e('div', { className: 'row' }, buildPill(modeKind, mode)),
             e('div', { className: 'muted', style: { fontSize: '12px' } },
-              'Stops exporting below ' + (stopBelow === null ? '—' : (stopBelow.toFixed(1) + ' c/kWh'))
+              'Stops exporting when it costs more than ' + (site.threshold === null ? '—' : (site.threshold.toFixed(1) + ' c/kWh'))
             ),
             e('a', { className: 'btn', href: '#/history', style: { width: 'fit-content' } }, 'History')
           )
@@ -2064,8 +2063,8 @@ function EventTable(props) {
       } catch (_) {}
       var yLines = [];
       if (threshold !== null && threshold !== undefined && isFinite(Number(threshold))) {
-        var shownStop = -Number(threshold);
-        yLines.push({ y: shownStop, label: 'stop below ' + shownStop.toFixed(1) + 'c', kind: 'warn' });
+        var costLimit = Number(threshold);
+        yLines.push({ y: -costLimit, label: 'cost > ' + costLimit.toFixed(1) + 'c', kind: 'warn' });
       }
 
       function evTs(ev) {
