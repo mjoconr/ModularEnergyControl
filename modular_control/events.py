@@ -57,6 +57,8 @@ def _battery_to_dict(battery: BatteryState) -> dict[str, Any]:
         "module_type": battery.module_type,
         "enabled": battery.enabled,
         "health": _health_to_dict(battery.health),
+        "capabilities": _normalize(battery.capabilities),
+        "telemetry": _normalize(battery.telemetry),
         "state": {
             "soc_pct": battery.soc_pct,
             "power_w": battery.power_w,
@@ -79,6 +81,8 @@ def _inverter_to_dict(inverter: InverterState) -> dict[str, Any]:
         "module_type": inverter.module_type,
         "enabled": inverter.enabled,
         "health": _health_to_dict(inverter.health),
+        "capabilities": _normalize(inverter.capabilities),
+        "telemetry": _normalize(inverter.telemetry),
         "state": {
             "rated_w": inverter.rated_w,
             "generation_w": inverter.generation_w,

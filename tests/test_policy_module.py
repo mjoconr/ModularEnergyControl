@@ -278,6 +278,78 @@ class PolicyModuleTest(unittest.TestCase):
         self.assertEqual(stale_decision.target_site_generation_w, 0)
         self.assertEqual(stale_decision.reason, "alpha_stale")
 
+    def test_policy_supports_generic_tuning_and_prefers_primary_site_battery(self) -> None:
+        policy = SiteExportCostGuardPolicy.from_config(
+            ModuleConfig(
+                id="policy-a",
+                type="site_export_cost_guard",
+                settings={
+                    "export_price_threshold_c_per_kwh": 0.0,
+                    "limit_smoothing": 0.0,
+                    "tuning": {
+                        "battery_idle_threshold_w": 50,
+                        "battery_full_soc_pct": 99.5,
+                        "battery_auto_charge_w": 1500,
+                        "battery_auto_charge_max_w": 3000,
+                        "battery_auto_charge_below_soc_pct": 99.5,
+                        "site_grid_power_autodetect": False,
+                        "site_grid_feedback_gain": 1.0,
+                        "charge_seek_enable": False,
+                    },
+                },
+            )
+        )
+        now = datetime.now(timezone.utc)
+        snapshot = SiteSnapshot(
+            ts_utc=now,
+            market=MarketSignal(
+                module_id="amber-a",
+                module_type="amber",
+                enabled=True,
+                health=_health(True),
+                import_price_c_per_kwh=None,
+                export_price_c_per_kwh=2.0,
+            ),
+            batteries=(
+                BatteryState(
+                    module_id="battery-secondary",
+                    module_type="alphaess_openapi",
+                    enabled=True,
+                    health=_health(True),
+                    soc_pct=50.0,
+                    charge_w=100,
+                    load_w=900,
+                    telemetry={"site_power_role": "secondary"},
+                ),
+                BatteryState(
+                    module_id="battery-primary",
+                    module_type="alphaess_smile5_modbus",
+                    enabled=True,
+                    health=_health(True),
+                    soc_pct=70.0,
+                    charge_w=500,
+                    load_w=1500,
+                    state="charging",
+                    telemetry={"site_power_role": "primary", "provides_site_load": True, "provides_site_grid": True},
+                    metrics={"grid_power_w": 0},
+                ),
+            ),
+            inverters=(
+                InverterState(
+                    module_id="gw-a",
+                    module_type="goodwe_modbus",
+                    enabled=True,
+                    health=_health(True),
+                    rated_w=5000,
+                    generation_w=2200,
+                ),
+            ),
+            totals=SiteTotals(load_w=1500, generation_w=2200, battery_charge_w=500, battery_soc_pct=70.0),
+        )
+        decision = policy.decide(snapshot, {})
+        self.assertEqual(decision.target_site_generation_w, 2000)
+        self.assertEqual(decision.metadata["battery_module_id"], "battery-primary")
+
 
 if __name__ == "__main__":
     unittest.main()

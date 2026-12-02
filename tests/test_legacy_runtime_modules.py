@@ -8,6 +8,7 @@ from pathlib import Path
 
 from modular_control import (
     AlphaEssBatteryModule,
+    AlphaEssSmile5BatteryModule,
     AmberMarketModule,
     GoodWeInverterModule,
     build_runtime_controller,
@@ -94,6 +95,20 @@ class FakeModbus:
     def connect(self):
         self.client = object()
         return True
+
+
+class FakeModbusTransport:
+    def __init__(self, registers=None, fail: bool = False):
+        self.registers = dict(registers or {})
+        self.fail = fail
+
+    def read_holding_registers(self, address: int, count: int):
+        if self.fail:
+            raise RuntimeError("modbus offline")
+        return [int(self.registers.get(address + idx, 0)) for idx in range(count)]
+
+    def read_register(self, address: int):
+        return int(self.read_holding_registers(address, 1)[0])
 
 
 @dataclass
@@ -312,6 +327,61 @@ class LegacyRuntimeModulesTest(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(limiter.last, (True, 30))
 
+    def test_alphaess_smile5_modbus_module_normalizes_telemetry(self) -> None:
+        config = ModuleConfig(
+            id="smile-a",
+            type="alphaess_smile5_modbus",
+            settings={
+                "max_stale_sec": 30,
+                "transport": {"type": "tcp", "host": "127.0.0.1", "unit": 1},
+            },
+        )
+        transport = FakeModbusTransport(
+            registers={
+                33: 0,
+                34: 120,
+                256: 512,
+                257: 65531,
+                258: 805,
+                281: 102,
+                294: 65336,
+                1036: 0,
+                1037: 2100,
+            }
+        )
+        module = AlphaEssSmile5BatteryModule(
+            ModuleDescriptor(role="battery", module_id="smile-a", module_type="alphaess_smile5_modbus", enabled=True),
+            config,
+            transport=transport,
+        )
+        state = module.poll(datetime.now(timezone.utc))
+        self.assertEqual(state.soc_pct, 80.5)
+        self.assertEqual(state.load_w, 2020)
+        self.assertEqual(state.charge_w, 200)
+        self.assertEqual(state.grid_import_w, 120)
+        self.assertEqual(state.capacity_wh, 10200)
+        self.assertEqual(state.capabilities.transport, "tcp")
+        self.assertTrue(state.telemetry["provides_site_grid"])
+
+    def test_alphaess_smile5_modbus_module_returns_stale_state_after_failure(self) -> None:
+        config = ModuleConfig(
+            id="smile-a",
+            type="alphaess_smile5_modbus",
+            settings={
+                "max_stale_sec": 30,
+                "transport": {"type": "serial", "serial_port": "/dev/ttyUSB0", "unit": 1},
+            },
+        )
+        module = AlphaEssSmile5BatteryModule(
+            ModuleDescriptor(role="battery", module_id="smile-a", module_type="alphaess_smile5_modbus", enabled=True),
+            config,
+            transport=FakeModbusTransport(fail=True),
+        )
+        state = module.poll(datetime.now(timezone.utc))
+        self.assertFalse(state.health.ok)
+        self.assertTrue(state.health.stale)
+        self.assertEqual(state.capabilities.transport, "serial")
+
     def test_runtime_controller_can_be_built_from_runtime_registry(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / "config.yaml"
@@ -359,6 +429,51 @@ sinks:
             self.assertEqual(controller.market.descriptor.module_id, "market-a")
             self.assertEqual(controller.batteries[0].descriptor.module_id, "battery-a")
             self.assertEqual(controller.inverters[0].descriptor.module_id, "inverter-a")
+
+    def test_runtime_controller_supports_alphaess_smile5_modbus_type(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "config.yaml"
+            path.write_text(
+                """
+site:
+  name: Test Site
+market:
+  id: market-a
+  type: amber
+  api_key: test
+  site_id: site
+batteries:
+  - id: battery-a
+    type: alphaess_smile5_modbus
+    transport:
+      type: tcp
+      host: 127.0.0.1
+      unit: 1
+    register_map:
+      base_register: 0
+      count: 6
+inverters:
+  - id: inverter-a
+    type: goodwe_modbus
+    host: 127.0.0.1
+policy:
+  id: policy-a
+  type: site_export_cost_guard
+allocator:
+  id: allocator-a
+  type: proportional_capacity
+""".strip(),
+                encoding="utf-8",
+            )
+            config = load_config(path)
+            registry = ModuleRegistry()
+            registry.register("market", "amber", lambda module_config: StubMarket(ModuleDescriptor("market", module_config.id, module_config.type, True)))
+            registry.register("battery", "alphaess_smile5_modbus", lambda module_config: StubBattery(ModuleDescriptor("battery", module_config.id, module_config.type, True)))
+            registry.register("inverter", "goodwe_modbus", lambda module_config: StubInverter(ModuleDescriptor("inverter", module_config.id, module_config.type, True)))
+            registry.register("policy", "site_export_cost_guard", lambda module_config: StubPolicy(ModuleDescriptor("policy", module_config.id, module_config.type, True)))
+            registry.register("allocator", "proportional_capacity", lambda module_config: StubAllocator(ModuleDescriptor("allocator", module_config.id, module_config.type, True)))
+            controller = build_runtime_controller(config, registry=registry)
+            self.assertEqual(controller.batteries[0].descriptor.module_type, "alphaess_smile5_modbus")
 
 
 if __name__ == "__main__":

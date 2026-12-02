@@ -62,6 +62,7 @@ def legacy_sources_from_event(data: Any) -> dict[str, Any]:
     battery_states = [item.get("state") for item in battery_items if isinstance(item.get("state"), dict)]
     battery_healths = [item.get("health") for item in battery_items if isinstance(item.get("health"), dict)]
     battery_metrics_list = [item.get("metrics") for item in battery_items if isinstance(item.get("metrics"), dict)]
+    battery_telemetry_list = [item.get("telemetry") for item in battery_items if isinstance(item.get("telemetry"), dict)]
     battery_modes = sorted({str(state.get("mode")) for state in battery_states if state.get("mode")})
     if not battery_modes:
         battery_mode = None
@@ -106,6 +107,14 @@ def legacy_sources_from_event(data: Any) -> dict[str, Any]:
             "charge_w": _sum_optional_number([state.get("charge_w") for state in battery_states]),
             "discharge_w": _sum_optional_number([state.get("discharge_w") for state in battery_states]),
             "module_count": len(battery_items),
+            "site_power_modules": sorted(
+                {
+                    str(telemetry.get("site_power_role"))
+                    for telemetry in battery_telemetry_list
+                    if telemetry.get("site_power_role")
+                }
+            )
+            or None,
         },
         "goodwe": {
             "gen_w": _sum_optional_number([state.get("generation_w") for state in inverter_states]),

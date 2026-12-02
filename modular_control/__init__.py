@@ -7,6 +7,7 @@ __all__ = [
     "ActuationResult",
     "AllocationPlan",
     "AlphaEssBatteryModule",
+    "AlphaEssSmile5BatteryModule",
     "AppConfig",
     "AmberMarketModule",
     "BatteryCommand",
@@ -24,6 +25,7 @@ __all__ = [
     "MarketSignal",
     "ModuleDescriptor",
     "ModuleHealth",
+    "ModuleCapabilities",
     "ModuleRegistry",
     "ModuleRuntimeData",
     "ModularController",
@@ -58,6 +60,7 @@ _EXPORTS = {
     "load_config": (".config", "load_config"),
     "ActuationResult": (".contracts", "ActuationResult"),
     "AllocationPlan": (".contracts", "AllocationPlan"),
+    "ModuleCapabilities": (".contracts", "ModuleCapabilities"),
     "BatteryCommand": (".contracts", "BatteryCommand"),
     "BatteryState": (".contracts", "BatteryState"),
     "ControlEvent": (".contracts", "ControlEvent"),
@@ -80,6 +83,7 @@ _EXPORTS = {
     "RuntimeState": (".runtime", "RuntimeState"),
     "build_site_totals": (".runtime", "build_site_totals"),
     "AlphaEssBatteryModule": (".legacy_runtime_modules", "AlphaEssBatteryModule"),
+    "AlphaEssSmile5BatteryModule": (".alphaess_modbus", "AlphaEssSmile5BatteryModule"),
     "AmberMarketModule": (".legacy_runtime_modules", "AmberMarketModule"),
     "GoodWeInverterModule": (".legacy_runtime_modules", "GoodWeInverterModule"),
     "JsonEventFileSink": (".legacy_runtime_modules", "JsonEventFileSink"),
@@ -121,6 +125,7 @@ if TYPE_CHECKING:
         InverterCommand,
         InverterState,
         MarketSignal,
+        ModuleCapabilities,
         ModuleHealth,
         ModuleRuntimeData,
         PolicyDecision,
@@ -135,5 +140,6 @@ if TYPE_CHECKING:
         GoodWeInverterModule,
         JsonEventFileSink,
     )
+    from .alphaess_modbus import AlphaEssSmile5BatteryModule
     from .registry import ModuleRegistry, RegistryError
     from .runtime import ModularController, RuntimeState, build_site_totals
