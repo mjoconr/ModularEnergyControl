@@ -31,6 +31,7 @@ GENERIC_EVENT = {
                 "prices": {
                     "import_c_per_kwh": 30.0,
                     "export_c_per_kwh": 5.0,
+                    "price_sign": "customer",
                     "interval_end_utc": "2026-04-11T00:05:00Z",
                     "resolution_min": 5,
                 },

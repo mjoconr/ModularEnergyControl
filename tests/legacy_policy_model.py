@@ -67,7 +67,7 @@ def evaluate_legacy_case(case: dict[str, Any]) -> dict[str, Any]:
             export_costs = True
             amber_state = "ok"
         else:
-            export_costs = fc > threshold
+            export_costs = fc <= threshold
             amber_state = "ok"
     else:
         export_costs = True

@@ -244,16 +244,6 @@ def _html_escape(s: Any) -> str:
     return html.escape(str(s))
 
 
-def _feedin_shown(value: Any) -> Any:
-    """Display feed-in as cents received. Negative only when exporting costs."""
-    try:
-        if value is None:
-            return None
-        return -float(value)
-    except (TypeError, ValueError):
-        return value
-
-
 def _extract_display(latest: Optional[Dict[str, Any]]) -> Dict[str, str]:
     out: Dict[str, str] = {
         "export_costs": "-",
@@ -311,7 +301,7 @@ def _extract_display(latest: Optional[Dict[str, Any]]) -> Dict[str, str]:
     else:
         out["write"] = "not attempted"
 
-    out["amber_feedin"] = _fmt(_feedin_shown(amber.get("feedin_c")), "c")
+    out["amber_feedin"] = _fmt(amber.get("feedin_c"), "c")
     out["amber_import"] = _fmt(amber.get("import_c"), "c")
     out["amber_age"] = _fmt(amber.get("age_s"), "s")
     out["amber_end"] = _fmt(amber.get("interval_end_utc"))
@@ -484,11 +474,7 @@ _JS_TEMPLATE = """(function() {
     return (isFinite(n) ? n : null);
   }
 
-  function feedShown(x) {
-    var n = toNum(x);
-    if (n === null) return null;
-    return -n;
-  }
+
 
   // Live "age" counters: age_s is captured at event time. We tick it locally between SSE updates.
   var ageBase = {
@@ -557,7 +543,7 @@ _JS_TEMPLATE = """(function() {
     tr.innerHTML =
       '<td>' + fmt(id) + '</td>' +
       '<td>' + fmt(e.ts_local) + '</td>' +
-      '<td>' + fmt(feedShown(amber.feedin_c), 'c') + '</td>' +
+      '<td>' + fmt(amber.feedin_c, 'c') + '</td>' +
       '<td>' + String(dec.export_costs) + '</td>' +
       '<td>' + fmt(dec.want_pct, '%') + '</td>' +
       '<td>' + String((dec.reason || '')).slice(0, 80) + '</td>';
@@ -616,7 +602,7 @@ function appendLog(line) {
     if ($('reason')) $('reason').textContent = fmt(dec.reason);
     if ($('write')) $('write').textContent = act.write_attempted ? (act.write_ok ? 'ok' : ('failed: ' + fmt(act.write_error))) : 'not attempted';
 
-    if ($('amber_feedin')) $('amber_feedin').textContent = fmt(feedShown(amber.feedin_c), 'c');
+    if ($('amber_feedin')) $('amber_feedin').textContent = fmt(amber.feedin_c, 'c');
     if ($('amber_import')) $('amber_import').textContent = fmt(amber.import_c, 'c');
     setAgeBase('amber', amber.age_s, (d && d.ts_epoch_ms) ? d.ts_epoch_ms : (e.ts_epoch_ms || null));
     if ($('amber_end')) $('amber_end').textContent = fmt(amber.interval_end_utc);
@@ -634,7 +620,7 @@ function appendLog(line) {
     if ($('gw_meter')) $('gw_meter').textContent = fmt(gw.meter_ok);
     if ($('gw_wifi')) $('gw_wifi').textContent = fmt(gw.wifi_pct, '%');
 
-    appendLog('[' + fmt(e.ts_local) + '] feedIn=' + fmt(feedShown(amber.feedin_c),'c') + ' export_costs=' + String(dec.export_costs) + ' want=' + fmt(dec.want_pct,'%') + ' reason=' + String(dec.reason || ''));
+    appendLog('[' + fmt(e.ts_local) + '] feedIn=' + fmt(amber.feedin_c,'c') + ' export_costs=' + String(dec.export_costs) + ' want=' + fmt(dec.want_pct,'%') + ' reason=' + String(dec.reason || ''));
   }
 
   function httpGetJson(url, onOk, onErr) {
@@ -1258,7 +1244,7 @@ function EventTable(props) {
             return e('tr', { key: ev.id },
               e('td', null, fmt(ev.id)),
               e('td', null, fmt(ev.ts_local)),
-              e('td', null, fmt(feedInShown(amber.feedin_c), 'c')),
+              e('td', null, fmt(amber.feedin_c, 'c')),
               e('td', null, String(!!dec.export_costs)),
               e('td', null, fmt(dec.want_pct, '%')),
               e('td', null, String(dec.reason || '').slice(0, 120))
@@ -1289,13 +1275,7 @@ function EventTable(props) {
     return sign + n.toFixed(1) + ' c';
   }
 
-  // Amber's app shows export earnings as a positive price. The API value we store
-  // has the opposite sign, so flip it for display. Negative means exporting costs.
-  function feedInShown(raw) {
-    var n = numOrNull(raw);
-    if (n === null) return null;
-    return -n;
-  }
+
 
   function firstModule(group) {
     if (!group || typeof group !== 'object') return null;
@@ -1327,7 +1307,7 @@ function EventTable(props) {
     if (solar !== null && load !== null && pbat !== null && pgrid !== null) {
       var expectedExport = solar - load - pbat;
       var reportedExport = -pgrid;
-      if (Math.abs(expectedExport) >= 200 && Math.abs(reportedExport - expectedExport) > (Math.abs(-reportedExport - expectedExport) + 50)) {
+      if (Math.abs(expectedExport) >= 40 && Math.abs(reportedExport - expectedExport) > (Math.abs(-reportedExport - expectedExport) + 50)) {
         pgrid = -pgrid;
         gridFlipped = true;
       }
@@ -1409,7 +1389,7 @@ function EventTable(props) {
     var gridW = importing ? (site.gridImport || 0) : (site.gridExport || 0);
     var charging = (site.charge || 0) >= (site.discharge || 0);
     var battW = charging ? (site.charge || 0) : (site.discharge || 0);
-    var feedShown = feedInShown(site.feedC);
+    var feedShown = site.feedC;
     var gridColor = importing ? '#f85149' : ((feedShown !== null && feedShown < 0) ? '#f59f00' : '#3fb950');
     var battColor = charging ? '#3fb950' : '#f59f00';
     var socText = site.soc === null ? 'battery' : (Math.round(site.soc) + '%');
@@ -1496,7 +1476,7 @@ function EventTable(props) {
     }, []);
 
     var site = readSite(latest);
-    var feedShown = feedInShown(site.feedC);
+    var feedShown = site.feedC;
     var feedColor = feedShown === null ? 'var(--text)' : (feedShown < 0 ? 'var(--bad)' : 'var(--ok)');
     var mode = site.exportCosts ? 'Holding export near zero' : 'Export allowed';
     var modeKind = site.exportCosts ? 'warn' : 'ok';
@@ -1524,7 +1504,7 @@ function EventTable(props) {
             ),
             e('div', { className: 'row' }, buildPill(modeKind, mode)),
             e('div', { className: 'muted', style: { fontSize: '12px' } },
-              'Stops exporting when it costs more than ' + (site.threshold === null ? '—' : (site.threshold.toFixed(1) + ' c/kWh'))
+              'Stops exporting at or below ' + (site.threshold === null ? '—' : (site.threshold.toFixed(1) + ' c/kWh paid'))
             ),
             e('a', { className: 'btn', href: '#/history', style: { width: 'fit-content' } }, 'History')
           )
@@ -1986,7 +1966,7 @@ function EventTable(props) {
             e('span', { className: 'muted', style: { fontSize: '12px' } }, 'age ' + fmt(amberAge, 's'))
           ),
           e('div', { className: 'kv' },
-            e('div', null, 'feedIn'), e('div', { className: 'muted' }, fmt(feedInShown(amber.feedin_c), 'c')),
+            e('div', null, 'feedIn'), e('div', { className: 'muted' }, fmt(amber.feedin_c, 'c')),
             e('div', null, 'import'), e('div', { className: 'muted' }, fmt(amber.import_c, 'c')),
             e('div', null, 'interval_end'), e('div', { className: 'muted' }, fmt(amber.interval_end_utc))
           )
@@ -2040,7 +2020,7 @@ function EventTable(props) {
       var socPct = ptsOf(['sources','alpha','soc_pct']);
 
       var priceImport = ptsOf(['sources','amber','import_c']);
-      var priceFeed = ptsOf(['sources','amber','feedin_c']).map(function(p) { return [p[0], -p[1]]; });
+      var priceFeed = ptsOf(['sources','amber','feedin_c']);
 
       var wantPct = ptsOf(['decision','want_pct']);
       // actual readback pct (if present)
@@ -2063,8 +2043,8 @@ function EventTable(props) {
       } catch (_) {}
       var yLines = [];
       if (threshold !== null && threshold !== undefined && isFinite(Number(threshold))) {
-        var costLimit = Number(threshold);
-        yLines.push({ y: -costLimit, label: 'cost > ' + costLimit.toFixed(1) + 'c', kind: 'warn' });
+        var paidFloor = Number(threshold);
+        yLines.push({ y: paidFloor, label: 'stop at or below ' + paidFloor.toFixed(1) + 'c', kind: 'warn' });
       }
 
       function evTs(ev) {
@@ -2203,7 +2183,7 @@ function EventTable(props) {
             reason: get(get(latest, ['data'], {}), ['decision','reason'], null),
             gw_gen: get(get(latest, ['data'], {}), ['sources','goodwe','gen_w'], null),
             alpha_pgrid: get(get(latest, ['data'], {}), ['sources','alpha','pgrid_w'], null),
-            amber_feedin: feedInShown(get(get(latest, ['data'], {}), ['sources','amber','feedin_c'], null)),
+            amber_feedin: get(get(latest, ['data'], {}), ['sources','amber','feedin_c'], null),
           }, null, 2) : '—')
         )
       ),
@@ -2310,7 +2290,7 @@ def classic_index(request: Request) -> HTMLResponse:
         data = normalize_event_payload(e.get("data") or {})
         sources = (data.get("sources") or {}) if isinstance(data, dict) else {}
         amber = sources.get("amber") or {}
-        feedin = _feedin_shown(amber.get("feedin_c"))
+        feedin = amber.get("feedin_c")
         decision = (data.get("decision") or {}) if isinstance(data, dict) else {}
         export_costs = decision.get("export_costs")
         want_pct = decision.get("want_pct", e.get("want_pct"))

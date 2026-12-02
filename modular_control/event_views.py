@@ -17,6 +17,21 @@ def _avg_optional_number(values: list[Any]) -> float | None:
     return sum(present) / float(len(present))
 
 
+def _customer_feedin_c(prices: dict[str, Any]) -> Any:
+    """Return feed-in in customer cents: positive pays the customer.
+
+    New events are already converted and marked price_sign=customer.
+    Older events stored Amber's provider feed-in, which is the opposite sign.
+    """
+    value = prices.get("export_c_per_kwh")
+    if value is None or prices.get("price_sign") == "customer":
+        return value
+    try:
+        return -float(value)
+    except (TypeError, ValueError):
+        return value
+
+
 def _max_optional_number(values: list[Any]) -> float | None:
     present = [float(v) for v in values if v is not None]
     if not present:
@@ -83,7 +98,7 @@ def legacy_sources_from_event(data: Any) -> dict[str, Any]:
             "age_s": market_health.get("age_s"),
             "interval_end_utc": market_prices.get("interval_end_utc"),
             "import_c": market_prices.get("import_c_per_kwh"),
-            "feedin_c": market_prices.get("export_c_per_kwh"),
+            "feedin_c": _customer_feedin_c(market_prices),
             "import_power_w": market_metrics.get("import_power_w"),
             "feedin_power_w": market_metrics.get("feedin_power_w"),
             "module_count": len(market_items),

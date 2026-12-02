@@ -420,8 +420,11 @@ class AmberClient:
                     continue
 
                 if is_feed:
-                    feedin_c = per_kwh_f
+                    # Amber's feed-in figure is what the export costs the provider.
+                    # Customer sign: positive feed-in pays the customer, negative costs them.
+                    feedin_c = -per_kwh_f
                 else:
+                    # Import is already the customer's price: positive costs them.
                     import_c = per_kwh_f
 
                 st = self._parse_time(item.get("startTime") or item.get("start_time"))
@@ -1862,8 +1865,10 @@ def main() -> int:
                             export_costs = True
                             export_costs_calc = "feedIn=nan -> costs=True"
                         else:
-                            export_costs = fc > th # DO NOT CHANGE THIS IT IS CORRECT >
-                            export_costs_calc = f"feedIn={fc:.3f}c>{th:.3f}c => costs={export_costs}" # Same here >
+                            # Customer feed-in: positive pays you, negative costs you.
+                            # Stop exporting when feed-in is at or below the threshold.
+                            export_costs = fc <= th
+                            export_costs_calc = f"feedIn={fc:.3f}c<={th:.3f}c => costs={export_costs}"
                     except Exception as _e:
                         export_costs = True
                         export_costs_calc = f"feedIn err -> costs=True ({_e})" if DEBUG else "feedIn err -> costs=True"

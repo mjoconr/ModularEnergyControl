@@ -161,18 +161,19 @@ The migrated policy currently preserves the existing export-cost control behavio
 
 1. Fetches market prices from the active market module
 
-For the current Amber module:
-- `import` = cents/kWh you pay
-- `feedIn` = cents/kWh you receive (can be negative)
+Amber sends feed-in as what the export costs the provider. The controller converts that once, at parse time, into the customer's sign:
+
+- positive import costs you, negative import pays you
+- positive feed-in pays you, negative feed-in costs you
 
 2. Computes:
 
-* `export_costs = (feedIn > EXPORT_COST_THRESHOLD_C)`
+* `export_costs = (feedIn <= export_price_threshold_c_per_kwh)`
 
   * Default threshold is `0.0c`
-  * In the current policy/fixtures, positive `feedIn` is treated as the "export costly" side of the threshold.
+  * `0.5` stops export once you are paid `0.5 c/kWh` or less
 
-* If you want the controller to start limiting only above a higher feed-in price, raise `EXPORT_COST_THRESHOLD_C` (for example `1.0`).
+Do not flip this comparison again. The provider feed-in sign is already removed.
 
 3. Applies fail-safe behaviour
 
@@ -184,7 +185,7 @@ For the current Amber module:
 
 ## Control behaviour when export would cost money
 
-When `export_costs=True` (i.e. `feedIn > EXPORT_COST_THRESHOLD_C`), the controller aims to keep **grid export near zero** by limiting the GW5000 to roughly:
+When `export_costs=True` (feed-in is at or below the threshold), the controller aims to keep **grid export near zero** by limiting the GW5000 to roughly:
 
 * **target PV** ≈ `pload + battery_charge` (then trimmed using `pGrid` feedback)
 * a small **import bias** is applied to avoid tiny accidental exports *only when the battery is full* (`ALPHAESS_GRID_IMPORT_BIAS_W`).
@@ -323,13 +324,9 @@ Tune with:
 
 ## Tuning / troubleshooting
 
-### `It keeps limiting even when feedIn is positive`
+### `It keeps limiting even when feed-in is positive`
 
-* Confirm your pricing sign:
-
-  * the current modular policy treats `feedIn > EXPORT_COST_THRESHOLD_C` as the limiting condition
-  * if your tariff semantics are the opposite, the code and fixtures need to be changed together
-* `EXPORT_COST_THRESHOLD_C` should usually be `0.0`
+Positive feed-in means you are being paid. The controller limits only when feed-in is at or below `export_price_threshold_c_per_kwh`. A positive price above that threshold keeps export allowed.
 
 ### `pGrid looks wrong`
 

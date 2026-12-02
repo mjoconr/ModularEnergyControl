@@ -90,9 +90,9 @@ policy:
   id: export-guard
   type: site_export_cost_guard
   enabled: true
-  # Positive Amber API price means exporting costs money. Export stops
-  # when that price is above this value. 0.5 stops once it costs more than
-  # 0.5 c/kWh. The UI "paid for export" figure is this price with the sign flipped.
+  # Customer feed-in cents. Positive pays you, negative costs you.
+  # Export stops when feed-in is at or below this value.
+  # 0.5 stops once you are paid 0.5 c/kWh or less.
   export_price_threshold_c_per_kwh: 0.0
   goodwe_always_enabled: true
   limit_smoothing: 0.2
