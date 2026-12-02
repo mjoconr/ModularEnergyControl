@@ -244,6 +244,16 @@ def _html_escape(s: Any) -> str:
     return html.escape(str(s))
 
 
+def _feedin_shown(value: Any) -> Any:
+    """Display feed-in as cents received. Negative only when exporting costs."""
+    try:
+        if value is None:
+            return None
+        return -float(value)
+    except (TypeError, ValueError):
+        return value
+
+
 def _extract_display(latest: Optional[Dict[str, Any]]) -> Dict[str, str]:
     out: Dict[str, str] = {
         "export_costs": "-",
@@ -301,7 +311,7 @@ def _extract_display(latest: Optional[Dict[str, Any]]) -> Dict[str, str]:
     else:
         out["write"] = "not attempted"
 
-    out["amber_feedin"] = _fmt(amber.get("feedin_c"), "c")
+    out["amber_feedin"] = _fmt(_feedin_shown(amber.get("feedin_c")), "c")
     out["amber_import"] = _fmt(amber.get("import_c"), "c")
     out["amber_age"] = _fmt(amber.get("age_s"), "s")
     out["amber_end"] = _fmt(amber.get("interval_end_utc"))
@@ -474,6 +484,12 @@ _JS_TEMPLATE = """(function() {
     return (isFinite(n) ? n : null);
   }
 
+  function feedShown(x) {
+    var n = toNum(x);
+    if (n === null) return null;
+    return -n;
+  }
+
   // Live "age" counters: age_s is captured at event time. We tick it locally between SSE updates.
   var ageBase = {
     amber: { baseAge: null, baseTs: null },
@@ -541,7 +557,7 @@ _JS_TEMPLATE = """(function() {
     tr.innerHTML =
       '<td>' + fmt(id) + '</td>' +
       '<td>' + fmt(e.ts_local) + '</td>' +
-      '<td>' + fmt(amber.feedin_c, 'c') + '</td>' +
+      '<td>' + fmt(feedShown(amber.feedin_c), 'c') + '</td>' +
       '<td>' + String(dec.export_costs) + '</td>' +
       '<td>' + fmt(dec.want_pct, '%') + '</td>' +
       '<td>' + String((dec.reason || '')).slice(0, 80) + '</td>';
@@ -600,7 +616,7 @@ function appendLog(line) {
     if ($('reason')) $('reason').textContent = fmt(dec.reason);
     if ($('write')) $('write').textContent = act.write_attempted ? (act.write_ok ? 'ok' : ('failed: ' + fmt(act.write_error))) : 'not attempted';
 
-    if ($('amber_feedin')) $('amber_feedin').textContent = fmt(amber.feedin_c, 'c');
+    if ($('amber_feedin')) $('amber_feedin').textContent = fmt(feedShown(amber.feedin_c), 'c');
     if ($('amber_import')) $('amber_import').textContent = fmt(amber.import_c, 'c');
     setAgeBase('amber', amber.age_s, (d && d.ts_epoch_ms) ? d.ts_epoch_ms : (e.ts_epoch_ms || null));
     if ($('amber_end')) $('amber_end').textContent = fmt(amber.interval_end_utc);
@@ -618,7 +634,7 @@ function appendLog(line) {
     if ($('gw_meter')) $('gw_meter').textContent = fmt(gw.meter_ok);
     if ($('gw_wifi')) $('gw_wifi').textContent = fmt(gw.wifi_pct, '%');
 
-    appendLog('[' + fmt(e.ts_local) + '] feedIn=' + fmt(amber.feedin_c,'c') + ' export_costs=' + String(dec.export_costs) + ' want=' + fmt(dec.want_pct,'%') + ' reason=' + String(dec.reason || ''));
+    appendLog('[' + fmt(e.ts_local) + '] feedIn=' + fmt(feedShown(amber.feedin_c),'c') + ' export_costs=' + String(dec.export_costs) + ' want=' + fmt(dec.want_pct,'%') + ' reason=' + String(dec.reason || ''));
   }
 
   function httpGetJson(url, onOk, onErr) {
@@ -744,6 +760,15 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
     th { opacity: 0.8; font-weight: 600; }
     .err { border: 1px solid rgba(248,81,73,0.55); background: rgba(248,81,73,0.08); border-radius: 10px; padding: 12px; }
     .err pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+    .navOn { background: rgba(88,166,255,0.16); border-color: rgba(88,166,255,0.55); }
+    .nowLayout { display: grid; gap: 12px; grid-template-columns: minmax(0, 1.7fr) minmax(240px, 0.7fr); align-items: start; }
+    .flowSvg { width: 100%; height: auto; display: block; }
+    .flowLine { stroke-dasharray: 7 9; animation: flowDash 0.9s linear infinite; }
+    .priceBig { font-size: 28px; font-weight: 650; letter-spacing: -0.03em; }
+    .priceRow { display: grid; gap: 14px; }
+    @media (max-width: 800px) { .nowLayout { grid-template-columns: 1fr; } }
+    @media (prefers-reduced-motion: reduce) { .flowLine { animation: none; } }
+    @keyframes flowDash { to { stroke-dashoffset: -32; } }
     a { color: rgba(88,166,255,0.95); text-decoration: none; }
     a:hover { text-decoration: underline; }
   </style>
@@ -758,7 +783,10 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
   <main>
     <div class="card">
       <div class="row" style="justify-content:space-between;">
-        <div class="muted" style="font-size:12px;">React dashboard</div>
+        <div class="row">
+          <a class="btn navlink" data-page="now" href="#/">Now</a>
+          <a class="btn navlink" data-page="history" href="#/history">History</a>
+        </div>
         <div class="row">
           <a class="btn" href="/classic">Classic UI</a>
           <details>
@@ -800,6 +828,15 @@ _REACT_HTML_TEMPLATE = """<!doctype html>
       window.addEventListener('unhandledrejection', function(e) {
         bootError('unhandledrejection: ' + String(e.reason));
       });
+      function syncNav() {
+        var page = ((location.hash || '').toLowerCase().indexOf('history') >= 0) ? 'history' : 'now';
+        var links = document.querySelectorAll('.navlink');
+        for (var i = 0; i < links.length; i++) {
+          links[i].classList.toggle('navOn', links[i].getAttribute('data-page') === page);
+        }
+      }
+      window.addEventListener('hashchange', syncNav);
+      syncNav();
     </script>
 
     <script>
@@ -1221,12 +1258,277 @@ function EventTable(props) {
             return e('tr', { key: ev.id },
               e('td', null, fmt(ev.id)),
               e('td', null, fmt(ev.ts_local)),
-              e('td', null, fmt(amber.feedin_c, 'c')),
+              e('td', null, fmt(feedInShown(amber.feedin_c), 'c')),
               e('td', null, String(!!dec.export_costs)),
               e('td', null, fmt(dec.want_pct, '%')),
               e('td', null, String(dec.reason || '').slice(0, 120))
             );
           })
+        )
+      )
+    );
+  }
+
+  function numOrNull(x) {
+    var n = Number(x);
+    return isFinite(n) ? n : null;
+  }
+
+  function fmtPower(w) {
+    var n = numOrNull(w);
+    if (n === null) return '—';
+    var a = Math.abs(n);
+    if (a >= 1000) return (a / 1000).toFixed(2) + ' kW';
+    return Math.round(a) + ' W';
+  }
+
+  function fmtCents(x) {
+    var n = numOrNull(x);
+    if (n === null) return '—';
+    var sign = n > 0 ? '+' : '';
+    return sign + n.toFixed(1) + ' c';
+  }
+
+  // Amber's app shows export earnings as a positive price. The API value we store
+  // has the opposite sign, so flip it for display. Negative means exporting costs.
+  function feedInShown(raw) {
+    var n = numOrNull(raw);
+    if (n === null) return null;
+    return -n;
+  }
+
+  function firstModule(group) {
+    if (!group || typeof group !== 'object') return null;
+    var keys = Object.keys(group);
+    for (var i = 0; i < keys.length; i++) {
+      var item = group[keys[i]];
+      if (item && typeof item === 'object') return item;
+    }
+    return null;
+  }
+
+  function readSite(ev) {
+    var d = (ev && ev.data) || {};
+    var src = d.sources || {};
+    var amber = src.amber || {};
+    var alpha = src.alpha || {};
+    var gw = src.goodwe || {};
+    var dec = d.decision || {};
+    var meta = dec.metadata || {};
+    var bat = firstModule(get(d, ['modules', 'batteries'], null));
+    var metrics = (bat && bat.metrics) || {};
+    var solar = numOrNull(metrics.ppv_w);
+    var inverterW = numOrNull(gw.gen_w);
+    if (solar === null) solar = inverterW;
+    var load = numOrNull(alpha.pload_w);
+    var pbat = numOrNull(alpha.pbat_w);
+    var pgrid = numOrNull(alpha.pgrid_w);
+    var gridFlipped = false;
+    if (solar !== null && load !== null && pbat !== null && pgrid !== null) {
+      var expectedExport = solar - load - pbat;
+      var reportedExport = -pgrid;
+      if (Math.abs(expectedExport) >= 200 && Math.abs(reportedExport - expectedExport) > (Math.abs(-reportedExport - expectedExport) + 50)) {
+        pgrid = -pgrid;
+        gridFlipped = true;
+      }
+    }
+    var gridImport = 0;
+    var gridExport = 0;
+    if (pgrid !== null) {
+      if (pgrid >= 0) gridImport = pgrid;
+      else gridExport = -pgrid;
+    }
+    var charge = 0;
+    var discharge = 0;
+    if (pbat !== null) {
+      if (pbat >= 0) charge = pbat;
+      else discharge = -pbat;
+    }
+    var exportCosts = dec.export_costs;
+    if (exportCosts === undefined || exportCosts === null) exportCosts = meta.export_costs;
+    return {
+      solar: solar,
+      inverterW: inverterW,
+      load: load,
+      charge: charge,
+      discharge: discharge,
+      soc: numOrNull(alpha.soc_pct),
+      battState: alpha.batt_state || null,
+      gridImport: pgrid === null ? null : gridImport,
+      gridExport: pgrid === null ? null : gridExport,
+      gridFlipped: gridFlipped,
+      importC: numOrNull(amber.import_c),
+      feedC: numOrNull(amber.feedin_c),
+      amberState: amber.state || null,
+      exportCosts: !!exportCosts,
+      threshold: numOrNull(dec.export_price_threshold_c_per_kwh),
+      tsLocal: ev ? ev.ts_local : null,
+      hasReading: !!(ev && (solar !== null || load !== null || pgrid !== null))
+    };
+  }
+
+  function flowLink(x1, y1, x2, y2, watts, intoSecond, color, labelDx, labelDy) {
+    var active = numOrNull(watts) !== null && Math.abs(Number(watts)) >= 40;
+    var d = intoSecond
+      ? ('M ' + x1 + ' ' + y1 + ' L ' + x2 + ' ' + y2)
+      : ('M ' + x2 + ' ' + y2 + ' L ' + x1 + ' ' + y1);
+    return e('g', null,
+      e('path', {
+        d: d,
+        fill: 'none',
+        stroke: active ? color : 'rgba(230,237,243,0.22)',
+        strokeWidth: active ? 4 : 2,
+        strokeLinecap: 'round',
+        className: active ? 'flowLine' : null,
+        markerEnd: active ? 'url(#flowArrow)' : null
+      }),
+      e('text', {
+        x: (x1 + x2) / 2 + labelDx,
+        y: (y1 + y2) / 2 + labelDy,
+        textAnchor: 'middle',
+        fill: '#e6edf3',
+        fontSize: 13,
+        fontWeight: 650
+      }, fmtPower(watts))
+    );
+  }
+
+  function flowNode(x, y, w, h, title, value, sub, color) {
+    return e('g', null,
+      e('rect', { x: x, y: y, width: w, height: h, rx: 16, fill: '#0b1220', stroke: color, strokeWidth: 2 }),
+      e('text', { x: x + w / 2, y: y + 28, textAnchor: 'middle', fill: color, fontSize: 13, fontWeight: 650 }, title),
+      e('text', { x: x + w / 2, y: y + 58, textAnchor: 'middle', fill: '#e6edf3', fontSize: 22, fontWeight: 650 }, value),
+      e('text', { x: x + w / 2, y: y + 82, textAnchor: 'middle', fill: 'rgba(230,237,243,0.72)', fontSize: 13 }, sub || '')
+    );
+  }
+
+  function PowerFlow(props) {
+    var site = props.site;
+    var solarW = site.solar || 0;
+    var importing = (site.gridImport || 0) >= (site.gridExport || 0);
+    var gridW = importing ? (site.gridImport || 0) : (site.gridExport || 0);
+    var charging = (site.charge || 0) >= (site.discharge || 0);
+    var battW = charging ? (site.charge || 0) : (site.discharge || 0);
+    var feedShown = feedInShown(site.feedC);
+    var gridColor = importing ? '#f85149' : ((feedShown !== null && feedShown < 0) ? '#f59f00' : '#3fb950');
+    var battColor = charging ? '#3fb950' : '#f59f00';
+    var socText = site.soc === null ? 'battery' : (Math.round(site.soc) + '%');
+    var battSub = (charging ? 'charging' : 'discharging') + ' · ' + socText;
+    if (battW < 40) battSub = 'idle · ' + socText;
+    var gridSub = importing ? 'importing' : 'exporting';
+    if (gridW < 40) gridSub = 'idle';
+    var solarSub = 'from the roof';
+    if (site.inverterW !== null && site.solar !== null && Math.abs(site.inverterW - site.solar) >= 150) {
+      solarSub = 'inverter ' + fmtPower(site.inverterW);
+    }
+    return e('svg', { className: 'flowSvg', viewBox: '0 0 760 340', role: 'img', 'aria-label': 'Live power flow' },
+      e('defs', null,
+        e('marker', { id: 'flowArrow', markerWidth: 8, markerHeight: 8, refX: 6, refY: 3, orient: 'auto' },
+          e('path', { d: 'M0,0 L7,3 L0,6 Z', fill: '#e6edf3' })
+        )
+      ),
+      flowLink(380, 124, 380, 196, solarW, true, '#e3b341', 46, 4),
+      flowLink(224, 255, 280, 255, gridW, importing, gridColor, 0, -14),
+      flowLink(480, 255, 536, 255, battW, charging, battColor, 0, -14),
+      flowNode(280, 16, 200, 108, 'Solar', fmtPower(site.solar), solarSub, '#e3b341'),
+      flowNode(24, 196, 200, 112, 'Grid', fmtPower(gridW), gridSub, gridColor),
+      flowNode(280, 196, 200, 112, 'Home', fmtPower(site.load), 'house load', '#8fb8ff'),
+      flowNode(536, 196, 200, 112, 'Battery', fmtPower(battW), battSub, battColor)
+    );
+  }
+
+  function LiveNow() {
+    var _a = useState(null), latest = _a[0], setLatest = _a[1];
+    var _b = useState(null), err = _b[0], setErr = _b[1];
+    var esRef = useRef(null);
+    var lastIdRef = useRef(0);
+
+    function setHeaderStatus(text) {
+      var st = document.getElementById('status');
+      if (st) st.textContent = text;
+    }
+
+    useEffect(function() {
+      var closed = false;
+      function connect() {
+        if (closed) return;
+        if (esRef.current) {
+          try { esRef.current.close(); } catch (_) {}
+          esRef.current = null;
+        }
+        var es;
+        try { es = new EventSource('/api/sse/events?after_id=' + String(lastIdRef.current || 0)); }
+        catch (e2) { setErr(String(e2)); return; }
+        esRef.current = es;
+        es.addEventListener('event', function(msg) {
+          try {
+            var ev = JSON.parse(msg.data);
+            if (ev && ev.id) lastIdRef.current = Math.max(lastIdRef.current, ev.id);
+            setLatest(ev);
+            setHeaderStatus('live');
+          } catch (e3) {
+            setErr('SSE parse error: ' + e3);
+          }
+        });
+        es.onerror = function() {
+          setHeaderStatus('reconnecting…');
+          try { es.close(); } catch (_) {}
+          esRef.current = null;
+          setTimeout(connect, 2000);
+        };
+      }
+      setHeaderStatus('loading latest…');
+      fetchJSON('/api/events/latest').then(function(lat) {
+        if (closed) return;
+        setLatest(lat);
+        lastIdRef.current = (lat && lat.id) || 0;
+        setHeaderStatus('live');
+        connect();
+      }).catch(function(e2) {
+        if (closed) return;
+        setErr(String(e2));
+        setHeaderStatus('api failed');
+      });
+      return function() {
+        closed = true;
+        if (esRef.current) { try { esRef.current.close(); } catch (_) {} esRef.current = null; }
+      };
+    }, []);
+
+    var site = readSite(latest);
+    var feedShown = feedInShown(site.feedC);
+    var feedColor = feedShown === null ? 'var(--text)' : (feedShown < 0 ? 'var(--bad)' : 'var(--ok)');
+    var stopBelow = site.threshold === null ? null : -site.threshold;
+    var mode = site.exportCosts ? 'Holding export near zero' : 'Export allowed';
+    var modeKind = site.exportCosts ? 'warn' : 'ok';
+    return e('div', null,
+      err ? e('div', { className: 'err' }, e('pre', null, String(err))) : null,
+      e('div', { className: 'nowLayout' },
+        e('div', { className: 'card' },
+          e('div', { className: 'chartHead' },
+            e('h2', null, 'Power now'),
+            e('span', { className: 'muted', style: { fontSize: '12px' } }, site.tsLocal ? String(site.tsLocal).replace('T', ' ').slice(0, 19) : 'waiting for a reading')
+          ),
+          site.hasReading ? e(PowerFlow, { site: site }) : e('div', { className: 'muted' }, 'No power reading yet.'),
+          site.gridFlipped ? e('div', { className: 'muted', style: { fontSize: '12px', marginTop: '8px' } }, 'Grid direction follows the solar, house, and battery balance.') : null
+        ),
+        e('div', { className: 'card' },
+          e('h2', null, 'Prices'),
+          e('div', { className: 'priceRow' },
+            e('div', null,
+              e('div', { className: 'muted' }, 'Cost of power'),
+              e('div', { className: 'priceBig' }, fmtCents(site.importC))
+            ),
+            e('div', null,
+              e('div', { className: 'muted' }, 'Paid for export'),
+              e('div', { className: 'priceBig', style: { color: feedColor } }, fmtCents(feedShown))
+            ),
+            e('div', { className: 'row' }, buildPill(modeKind, mode)),
+            e('div', { className: 'muted', style: { fontSize: '12px' } },
+              'Stops exporting below ' + (stopBelow === null ? '—' : (stopBelow.toFixed(1) + ' c/kWh'))
+            ),
+            e('a', { className: 'btn', href: '#/history', style: { width: 'fit-content' } }, 'History')
+          )
         )
       )
     );
@@ -1685,7 +1987,7 @@ function EventTable(props) {
             e('span', { className: 'muted', style: { fontSize: '12px' } }, 'age ' + fmt(amberAge, 's'))
           ),
           e('div', { className: 'kv' },
-            e('div', null, 'feedIn'), e('div', { className: 'muted' }, fmt(amber.feedin_c, 'c')),
+            e('div', null, 'feedIn'), e('div', { className: 'muted' }, fmt(feedInShown(amber.feedin_c), 'c')),
             e('div', null, 'import'), e('div', { className: 'muted' }, fmt(amber.import_c, 'c')),
             e('div', null, 'interval_end'), e('div', { className: 'muted' }, fmt(amber.interval_end_utc))
           )
@@ -1739,7 +2041,7 @@ function EventTable(props) {
       var socPct = ptsOf(['sources','alpha','soc_pct']);
 
       var priceImport = ptsOf(['sources','amber','import_c']);
-      var priceFeed = ptsOf(['sources','amber','feedin_c']);
+      var priceFeed = ptsOf(['sources','amber','feedin_c']).map(function(p) { return [p[0], -p[1]]; });
 
       var wantPct = ptsOf(['decision','want_pct']);
       // actual readback pct (if present)
@@ -1757,10 +2059,14 @@ function EventTable(props) {
       var threshold = null;
       try {
         var last = viewEvents[viewEvents.length - 1];
-        threshold = get(get(last, ['data'], {}), ['decision','export_cost_threshold_c'], null);
+        threshold = get(get(last, ['data'], {}), ['decision','export_price_threshold_c_per_kwh'], null);
+        if (threshold === null || threshold === undefined) threshold = get(get(last, ['data'], {}), ['decision','export_cost_threshold_c'], null);
       } catch (_) {}
       var yLines = [];
-      if (threshold !== null && threshold !== undefined) yLines.push({ y: Number(threshold), label: 'thresh ' + String(threshold) + 'c', kind: 'warn' });
+      if (threshold !== null && threshold !== undefined && isFinite(Number(threshold))) {
+        var shownStop = -Number(threshold);
+        yLines.push({ y: shownStop, label: 'stop below ' + shownStop.toFixed(1) + 'c', kind: 'warn' });
+      }
 
       function evTs(ev) {
         var ts = get(ev, ['ts_epoch_ms'], null);
@@ -1832,14 +2138,14 @@ function EventTable(props) {
         }),
         e(LineChart, {
           title: 'Prices',
-          subtitle: 'Amber import vs feedIn (' + range + ' view)',
+          subtitle: 'Cost of power vs paid for export (' + range + ' view)',
           yUnit: 'c',
           showZero: true,
           yLines: yLines,
           markers: showMarkers ? markers : [],
           series: [
-            { key: 'import', name: 'import_c', color: 'rgba(167,231,131,0.85)', points: priceImport },
-            { key: 'feed', name: 'feedin_c', color: 'rgba(88,166,255,0.85)', points: priceFeed },
+            { key: 'import', name: 'cost of power', color: 'rgba(167,231,131,0.85)', points: priceImport },
+            { key: 'feed', name: 'paid for export', color: 'rgba(88,166,255,0.85)', points: priceFeed },
           ]
         }),
         e(LineChart, {
@@ -1898,7 +2204,7 @@ function EventTable(props) {
             reason: get(get(latest, ['data'], {}), ['decision','reason'], null),
             gw_gen: get(get(latest, ['data'], {}), ['sources','goodwe','gen_w'], null),
             alpha_pgrid: get(get(latest, ['data'], {}), ['sources','alpha','pgrid_w'], null),
-            amber_feedin: get(get(latest, ['data'], {}), ['sources','amber','feedin_c'], null),
+            amber_feedin: feedInShown(get(get(latest, ['data'], {}), ['sources','amber','feedin_c'], null)),
           }, null, 2) : '—')
         )
       ),
@@ -1906,8 +2212,20 @@ function EventTable(props) {
     );
   }
 
+  function pageName() {
+    var h = (window.location.hash || '').toLowerCase();
+    if (h.indexOf('history') >= 0) return 'history';
+    return 'now';
+  }
+
   function App() {
-    return e(Dashboard);
+    var _p = useState(pageName()), page = _p[0], setPage = _p[1];
+    useEffect(function() {
+      function onHash() { setPage(pageName()); }
+      window.addEventListener('hashchange', onHash);
+      return function() { window.removeEventListener('hashchange', onHash); };
+    }, []);
+    return page === 'history' ? e(Dashboard) : e(LiveNow);
   }
 
   try {
@@ -1993,7 +2311,7 @@ def classic_index(request: Request) -> HTMLResponse:
         data = normalize_event_payload(e.get("data") or {})
         sources = (data.get("sources") or {}) if isinstance(data, dict) else {}
         amber = sources.get("amber") or {}
-        feedin = amber.get("feedin_c")
+        feedin = _feedin_shown(amber.get("feedin_c"))
         decision = (data.get("decision") or {}) if isinstance(data, dict) else {}
         export_costs = decision.get("export_costs")
         want_pct = decision.get("want_pct", e.get("want_pct"))
