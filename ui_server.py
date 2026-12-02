@@ -1343,6 +1343,11 @@ function EventTable(props) {
       exportCosts: !!exportCosts,
       threshold: numOrNull(dec.export_price_threshold_c_per_kwh),
       tsLocal: ev ? ev.ts_local : null,
+      tsEpoch: ev ? numOrNull(ev.ts_epoch_ms) : null,
+      amberState: amber.state || null,
+      amberAge: numOrNull(amber.age_s),
+      alphaOk: alpha.ok,
+      alphaAge: numOrNull(alpha.age_s),
       hasReading: !!(ev && (solar !== null || load !== null || pgrid !== null))
     };
   }
@@ -1417,11 +1422,27 @@ function EventTable(props) {
     );
   }
 
+  function freshness(site, nowMs) {
+    if (!site || !site.tsEpoch) return { kind: 'bad', text: 'Stale' };
+    var eventAge = Math.max(0, (nowMs - site.tsEpoch) / 1000);
+    if (eventAge > 20) return { kind: 'bad', text: 'Stale · ' + Math.round(eventAge) + 's' };
+    if (site.amberState && site.amberState !== 'ok') return { kind: 'bad', text: 'Stale · prices' };
+    if (site.alphaOk === false) return { kind: 'bad', text: 'Stale · house' };
+    if (site.alphaAge !== null && site.alphaAge > 90) return { kind: 'bad', text: 'Stale · house ' + Math.round(site.alphaAge) + 's' };
+    return { kind: 'ok', text: 'Live' };
+  }
+
   function LiveNow() {
     var _a = useState(null), latest = _a[0], setLatest = _a[1];
     var _b = useState(null), err = _b[0], setErr = _b[1];
+    var _now = useState(Date.now()), nowMs = _now[0], setNowMs = _now[1];
     var esRef = useRef(null);
     var lastIdRef = useRef(0);
+
+    useEffect(function() {
+      var t = setInterval(function() { setNowMs(Date.now()); }, 1000);
+      return function() { try { clearInterval(t); } catch (_) {} };
+    }, []);
 
     function setHeaderStatus(text) {
       var st = document.getElementById('status');
@@ -1476,6 +1497,7 @@ function EventTable(props) {
     }, []);
 
     var site = readSite(latest);
+    var fresh = freshness(site, nowMs);
     var feedShown = site.feedC;
     var feedColor = feedShown === null ? 'var(--text)' : (feedShown < 0 ? 'var(--bad)' : 'var(--ok)');
     var mode = site.exportCosts ? 'Holding export near zero' : 'Export allowed';
@@ -1486,7 +1508,10 @@ function EventTable(props) {
         e('div', { className: 'card' },
           e('div', { className: 'chartHead' },
             e('h2', null, 'Power now'),
-            e('span', { className: 'muted', style: { fontSize: '12px' } }, site.tsLocal ? String(site.tsLocal).replace('T', ' ').slice(0, 19) : 'waiting for a reading')
+            e('span', { className: 'row' },
+              buildPill(fresh.kind, fresh.text),
+              e('span', { className: 'muted', style: { fontSize: '12px' } }, site.tsLocal ? String(site.tsLocal).replace('T', ' ').slice(0, 19) : 'waiting for a reading')
+            )
           ),
           site.hasReading ? e(PowerFlow, { site: site }) : e('div', { className: 'muted' }, 'No power reading yet.'),
           site.gridFlipped ? e('div', { className: 'muted', style: { fontSize: '12px', marginTop: '8px' } }, 'Grid direction follows the solar, house, and battery balance.') : null
