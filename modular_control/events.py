@@ -45,6 +45,8 @@ def _market_to_dict(market: MarketSignal) -> dict[str, Any]:
             "export_c_per_kwh": market.export_price_c_per_kwh,
             "interval_end_utc": _normalize(market.interval_end_utc),
             "resolution_min": market.resolution_min,
+            # Customer sign. Events written before this have provider feed-in.
+            "price_sign": "customer",
         },
         "metrics": _normalize(market.metrics),
         "raw": _normalize(market.raw),

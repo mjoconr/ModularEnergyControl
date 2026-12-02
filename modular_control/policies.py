@@ -145,12 +145,11 @@ class SiteExportCostGuardPolicy(PolicyModule):
                 export_costs = True
                 amber_state = "ok"
             else:
-                # Amber API export price: positive means exporting costs money,
-                # negative means you are paid. The UI shows the opposite sign
-                # ("paid for export") so it matches the Amber app. Do not flip
-                # this comparison. threshold 0.5 stops export once it costs
-                # more than 0.5 c/kWh.
-                export_costs = fc > threshold
+                # Customer feed-in, converted at the Amber parse:
+                # positive pays you, negative costs you.
+                # Stop exporting when that price is at or below the threshold.
+                # 0.5 stops once you are paid 0.5 c/kWh or less.
+                export_costs = fc <= threshold
                 amber_state = "ok"
         else:
             export_costs = True

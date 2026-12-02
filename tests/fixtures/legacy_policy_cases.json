@@ -1,9 +1,9 @@
 [
   {
-    "name": "export_allowed_when_feedin_negative",
+    "name": "export_allowed_when_feedin_pays",
     "amber": {
       "ok": true,
-      "feed_c": -1.0,
+      "feed_c": 5.0,
       "present": true
     },
     "alpha": {
@@ -82,10 +82,10 @@
     }
   },
   {
-    "name": "positive_feedin_is_treated_as_export_costly",
+    "name": "negative_feedin_costs_the_customer",
     "amber": {
       "ok": true,
-      "feed_c": 5.0,
+      "feed_c": -1.0,
       "present": true
     },
     "alpha": {
@@ -117,7 +117,7 @@
     "name": "full_battery_discharge_is_offset",
     "amber": {
       "ok": true,
-      "feed_c": 3.0,
+      "feed_c": -1.0,
       "present": true
     },
     "alpha": {
@@ -152,7 +152,7 @@
     },
     "amber": {
       "ok": true,
-      "feed_c": 2.0,
+      "feed_c": -1.0,
       "present": true
     },
     "alpha": {

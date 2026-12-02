@@ -169,7 +169,7 @@ class PolicyModuleTest(unittest.TestCase):
                 enabled=True,
                 health=_health(True),
                 import_price_c_per_kwh=None,
-                export_price_c_per_kwh=2.0,
+                export_price_c_per_kwh=-1.0,
             ),
             batteries=(
                 BatteryState(
@@ -248,7 +248,7 @@ class PolicyModuleTest(unittest.TestCase):
                 enabled=True,
                 health=_health(True),
                 import_price_c_per_kwh=None,
-                export_price_c_per_kwh=2.0,
+                export_price_c_per_kwh=-1.0,
             ),
             batteries=(
                 BatteryState(
@@ -308,7 +308,7 @@ class PolicyModuleTest(unittest.TestCase):
                 enabled=True,
                 health=_health(True),
                 import_price_c_per_kwh=None,
-                export_price_c_per_kwh=2.0,
+                export_price_c_per_kwh=-1.0,
             ),
             batteries=(
                 BatteryState(
