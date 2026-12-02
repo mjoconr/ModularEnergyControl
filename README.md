@@ -37,9 +37,13 @@ cp env.example .env
 nano .env
 ```
 
-### 3) Review YAML config
+### 3) Create `config.yaml`
 
-The primary runtime config is `config.yaml`. Use `config.example.yaml` as the reference copy.
+`config.example.yaml` is the committed template. Copy it to `config.yaml` and edit that copy for the site. `config.yaml` is gitignored so plant settings are not published.
+
+```bash
+cp config.example.yaml config.yaml
+```
 
 ### 4) Run
 
@@ -109,8 +113,8 @@ The first migrated built-in module types are:
 
 The primary runtime files are:
 
-- `config.yaml`: active modular configuration
-- `config.example.yaml`: reference modular configuration
+- `config.example.yaml`: committed configuration template
+- `config.yaml`: local plant configuration, not committed
 - `modular_control_runner.py`: modular controller entrypoint
 - `modular_control/`: contracts, bootstrap, runtime, built-ins, policy, allocator, adapters
 
@@ -137,7 +141,7 @@ The controller now emits schema `2` events shaped like:
 
 ## Config Model
 
-`config.yaml` is now the primary operational config. The expected top-level sections are:
+`config.yaml` on each machine is the operational config, copied from `config.example.yaml`. The expected top-level sections are:
 
 - `site`
 - `market`
