@@ -1615,18 +1615,30 @@ function EventTable(props) {
     return h + 'h ' + m + 'm';
   }
 
-  // A day starts at 5:00 in the morning. Before early afternoon the previous
-  // morning is included, so opening the page still shows last night.
-  function dayStartMs(nowMs) {
+  // A day runs from 5:00am to the next 5:00am. Offset 0 is today, up to now.
+  // Before 5:00am, today has not started, so offset 0 is the day still in progress.
+  function dayWindow(nowMs, offset) {
+    var off = offset || 0;
     var d = new Date(nowMs);
     var start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 5, 0, 0, 0).getTime();
     if (nowMs < start) start -= 24 * 3600 * 1000;
-    if (nowMs - start < 10 * 3600 * 1000) start -= 24 * 3600 * 1000;
-    return start;
+    start -= off * 24 * 3600 * 1000;
+    var end = off ? (start + 24 * 3600 * 1000) : (nowMs + 1000);
+    return { start: start, end: end };
   }
 
-  function rangeSinceMs(range, nowMs) {
-    if (range === 'day') return dayStartMs(nowMs);
+  function dayWindowLabel(nowMs, offset) {
+    var w = dayWindow(nowMs, offset);
+    var d = new Date(w.start);
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var text = d.getDate() + ' ' + months[d.getMonth()];
+    if (!offset) return 'Today from 5:00am';
+    if (offset === 1) return 'Yesterday, ' + text;
+    return text + ' from 5:00am';
+  }
+
+  function rangeSinceMs(range, nowMs, offset) {
+    if (range === 'day') return dayWindow(nowMs, offset).start;
     var hrs = 0.25;
     if (range === '24h') hrs = 24;
     else if (range === '6h') hrs = 6;
@@ -1960,6 +1972,7 @@ function EventTable(props) {
     var _d = useState(null), err = _d[0], setErr = _d[1];
     var _e = useState([]), ticker = _e[0], setTicker = _e[1];
     var _f = useState('day'), range = _f[0], setRange = _f[1];
+    var _off = useState(0), dayOffset = _off[0], setDayOffset = _off[1];
     var _now = useState(Date.now()), nowMs = _now[0], setNowMs = _now[1];
     var _g = useState(false), showDebug = _g[0], setShowDebug = _g[1];
 
@@ -2240,7 +2253,7 @@ function EventTable(props) {
           lastIdRef.current = lat.id || 0;
 
           var lt = evTsMs(lat) || Date.now();
-          var sinceMs = rangeSinceMs(range, lt);
+          var sinceMs = rangeSinceMs(range, lt, dayOffset);
 
           setHeaderStatus('loading history (' + String(range) + ')…');
           return loadHistoryWindow(sinceMs, true);
@@ -2278,7 +2291,7 @@ function EventTable(props) {
 
       var lt = evTsMs(latest);
       if (!lt) return;
-      var sinceMs = rangeSinceMs(range, lt);
+      var sinceMs = rangeSinceMs(range, lt, dayOffset);
 
       if (loadedSinceRef.current !== null) {
         if (Number(loadedSinceRef.current) <= Number(sinceMs) + 1000) return;
@@ -2294,7 +2307,7 @@ function EventTable(props) {
         // Leave the header in a sensible state; SSE will update it on next event.
         setHeaderStatus('connected (last id: ' + String(lastIdRef.current) + ')');
       });
-    }, [range, latest]);
+    }, [range, latest, dayOffset]);
 
     // update ticker on latest change
     useEffect(function() {
@@ -2314,16 +2327,18 @@ function EventTable(props) {
       var lastTs = get(events[events.length - 1], ['ts_epoch_ms'], null) || get(get(events[events.length - 1], ['data'], {}), ['ts_epoch_ms'], null);
       if (!lastTs) return events;
 
-      var minTs = rangeSinceMs(range, lastTs);
+      var minTs = rangeSinceMs(range, lastTs, dayOffset);
+      var maxTs = null;
+      if (range === 'day') maxTs = dayWindow(lastTs, dayOffset).end;
       var out = [];
       for (var i = 0; i < events.length; i++) {
         var ev = events[i];
         var ts = get(ev, ['ts_epoch_ms'], null);
         if (!ts) ts = get(get(ev, ['data'], {}), ['ts_epoch_ms'], null);
-        if (ts && ts >= minTs) out.push(ev);
+        if (ts && ts >= minTs && (maxTs === null || ts < maxTs)) out.push(ev);
       }
       return out;
-    }, [events, range]);
+    }, [events, range, dayOffset]);
 
     // push ticker for new events list changes (by comparing keys)
     useEffect(function() {
@@ -2427,9 +2442,23 @@ function EventTable(props) {
       );
     }, [latest, events, nowMs]);
 
+    var anchorTs = nowMs;
+    if (events.length) {
+      var anchorEvTs = get(events[events.length - 1], ['ts_epoch_ms'], null);
+      if (!anchorEvTs) anchorEvTs = get(get(events[events.length - 1], ['data'], {}), ['ts_epoch_ms'], null);
+      if (anchorEvTs) anchorTs = Number(anchorEvTs);
+    }
+
     var story = useMemo(function() {
-      return buildPowerStory(viewEvents);
-    }, [viewEvents]);
+      var built = buildPowerStory(viewEvents);
+      if (range === 'day' && built.totals) {
+        var w = dayWindow(anchorTs, dayOffset);
+        built.totals.t0 = w.start;
+        built.totals.t1 = dayOffset ? (w.start + 24 * 3600 * 1000) : anchorTs;
+        if (!(built.totals.t1 > built.totals.t0)) built.totals.t1 = built.totals.t0 + 60 * 1000;
+      }
+      return built;
+    }, [viewEvents, range, dayOffset, anchorTs]);
 
     return e('div', null,
       err ? e('div', { className: 'err' }, e('pre', null, String(err))) : null,
@@ -2447,6 +2476,13 @@ function EventTable(props) {
             e('option', { value: '6h' }, '6h'),
             e('option', { value: '24h' }, '24h')
           ),
+          range === 'day' ? e('button', { className: 'btn', onClick: function() { setDayOffset(dayOffset + 1); } }, 'Earlier') : null,
+          range === 'day' ? e('button', {
+            className: 'btn',
+            disabled: dayOffset === 0,
+            onClick: function() { if (dayOffset > 0) setDayOffset(dayOffset - 1); }
+          }, 'Later') : null,
+          range === 'day' ? e('span', { className: 'muted', style: { fontSize: '12px' } }, dayWindowLabel(anchorTs, dayOffset)) : null,
           e('button', { className: 'btn', onClick: function() { setShowDebug(!showDebug); } }, showDebug ? 'Hide debug' : 'Show debug'),
           e('span', { className: 'muted', style: { fontSize: '12px' } }, 'events in view: ' + String(viewEvents.length))
         )
