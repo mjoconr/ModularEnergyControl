@@ -1538,6 +1538,401 @@ function EventTable(props) {
     );
   }
 
+  // One stacked day, the way Tesla and Home Assistant show it.
+  // The lower shape is solar, split by where it went. The house's other sources sit on top.
+  var STORY_BANDS = [
+    { key: 'solarToHouse', name: 'Solar used at home', color: '#e3b341', optional: false },
+    { key: 'solarToBattery', name: 'Solar into the battery', color: '#9be9a8', optional: false },
+    { key: 'solarToGrid', name: 'Solar sold', color: '#3fb950', optional: false },
+    { key: 'batteryToHouse', name: 'House from the battery', color: '#f59f00', optional: false },
+    { key: 'gridToHouse', name: 'House from the grid', color: '#f85149', optional: false },
+    { key: 'gridToBattery', name: 'Grid into the battery', color: '#79c0ff', optional: true },
+    { key: 'batteryToGrid', name: 'Battery sold', color: '#d29922', optional: true }
+  ];
+
+  function allocateFlows(solar, load, charge, discharge) {
+    var S = Math.max(0, solar);
+    var H = Math.max(0, load);
+    var C = Math.max(0, charge);
+    var D = Math.max(0, discharge);
+    var solarToHouse = Math.min(S, H);
+    var solarLeft = S - solarToHouse;
+    var houseLeft = H - solarToHouse;
+    var solarToBattery = Math.min(solarLeft, C);
+    solarLeft -= solarToBattery;
+    var gridToBattery = Math.max(0, C - solarToBattery);
+    var solarToGrid = solarLeft;
+    var batteryToHouse = Math.min(D, houseLeft);
+    houseLeft -= batteryToHouse;
+    var batteryToGrid = Math.max(0, D - batteryToHouse);
+    var gridToHouse = houseLeft;
+    return {
+      solarToHouse: solarToHouse,
+      solarToBattery: solarToBattery,
+      solarToGrid: solarToGrid,
+      batteryToHouse: batteryToHouse,
+      gridToHouse: gridToHouse,
+      gridToBattery: gridToBattery,
+      batteryToGrid: batteryToGrid
+    };
+  }
+
+  function fmtKwh(kwh) {
+    if (kwh === null || kwh === undefined || !isFinite(kwh)) return '—';
+    var a = Math.abs(kwh);
+    if (a < 0.05) return Math.round(a * 1000) + ' Wh';
+    return a.toFixed(2) + ' kWh';
+  }
+
+  function fmtEnergy(kwh) {
+    if (!isFinite(kwh) || Math.abs(kwh) < 0.001) return 'nothing';
+    return fmtKwh(kwh);
+  }
+
+  function fmtDollarsFromCents(cents) {
+    if (cents === null || cents === undefined || !isFinite(cents)) return '—';
+    var sign = cents < -0.5 ? '-' : '';
+    return sign + '$' + (Math.abs(cents) / 100).toFixed(2);
+  }
+
+  function fmtAxisW(w) {
+    var n = Math.abs(Number(w) || 0);
+    if (n >= 1000) {
+      var kw = n / 1000;
+      return (kw >= 10 ? kw.toFixed(0) : kw.toFixed(1)) + ' kW';
+    }
+    return Math.round(n) + ' W';
+  }
+
+  function fmtDuration(ms) {
+    if (!isFinite(ms) || ms < 0) return '—';
+    var mins = Math.round(ms / 60000);
+    if (mins < 1) return 'under a minute';
+    if (mins < 60) return mins + ' min';
+    var h = Math.floor(mins / 60);
+    var m = mins % 60;
+    if (!m) return h + 'h';
+    return h + 'h ' + m + 'm';
+  }
+
+  function axisTime(ms, span) {
+    try {
+      var d = new Date(ms);
+      var h = d.getHours();
+      var ap = h >= 12 ? 'pm' : 'am';
+      var hr = h % 12;
+      if (!hr) hr = 12;
+      if (span >= 18 * 3600 * 1000) return String(hr) + ap;
+      var mm = d.getMinutes();
+      return String(hr) + ':' + (mm < 10 ? '0' : '') + mm + ap;
+    } catch (_) { return ''; }
+  }
+
+  function storySample(ev) {
+    var site = readSite(ev);
+    if (!site || !site.tsEpoch) return null;
+    if (site.solar === null || site.load === null) return null;
+    if (site.gridImport === null || site.gridExport === null) return null;
+    var charge = site.charge || 0;
+    var discharge = site.discharge || 0;
+    return {
+      ts: site.tsEpoch,
+      solar: Math.max(0, site.solar),
+      house: Math.max(0, site.load),
+      boughtW: site.gridImport,
+      soldW: site.gridExport,
+      charge: charge,
+      discharge: discharge,
+      importC: site.importC,
+      feedC: site.feedC,
+      exportCosts: !!site.exportCosts,
+      soc: site.soc,
+      flows: allocateFlows(site.solar, site.load, charge, discharge)
+    };
+  }
+
+  function trapKwh(w0, w1, hours) {
+    return (w0 + w1) / 2 * hours / 1000;
+  }
+
+  function buildPowerStory(events) {
+    var samples = [];
+    for (var i = 0; i < events.length; i++) {
+      var sample = storySample(events[i]);
+      if (sample) samples.push(sample);
+    }
+    samples.sort(function(a, b) { return a.ts - b.ts; });
+    var empty = { buckets: [], maxY: 1000, totals: null };
+    if (samples.length < 2) return empty;
+
+    var keys = [];
+    for (var b = 0; b < STORY_BANDS.length; b++) keys.push(STORY_BANDS[b].key);
+    var totals = {
+      solar: 0, house: 0, bought: 0, sold: 0, charge: 0, discharge: 0,
+      costCents: 0, earnCents: 0, holdMs: 0, band: {}, soc0: null, soc1: null
+    };
+    for (var k = 0; k < keys.length; k++) totals.band[keys[k]] = 0;
+    var GAP = 10 * 60 * 1000;
+
+    for (var i = 1; i < samples.length; i++) {
+      var left = samples[i - 1];
+      var right = samples[i];
+      var dt = right.ts - left.ts;
+      if (!(dt > 0) || dt > GAP) continue;
+      var hours = dt / 3600000;
+      totals.solar += trapKwh(left.solar, right.solar, hours);
+      totals.house += trapKwh(left.house, right.house, hours);
+      totals.bought += trapKwh(left.boughtW, right.boughtW, hours);
+      totals.sold += trapKwh(left.soldW, right.soldW, hours);
+      totals.charge += trapKwh(left.charge, right.charge, hours);
+      totals.discharge += trapKwh(left.discharge, right.discharge, hours);
+      for (var k = 0; k < keys.length; k++) {
+        var key = keys[k];
+        totals.band[key] += trapKwh(left.flows[key], right.flows[key], hours);
+      }
+      var impC = (left.importC !== null && right.importC !== null) ? (left.importC + right.importC) / 2 : (right.importC !== null ? right.importC : left.importC);
+      var feedC = (left.feedC !== null && right.feedC !== null) ? (left.feedC + right.feedC) / 2 : (right.feedC !== null ? right.feedC : left.feedC);
+      if (impC !== null) totals.costCents += trapKwh(left.boughtW, right.boughtW, hours) * impC;
+      if (feedC !== null) totals.earnCents += trapKwh(left.soldW, right.soldW, hours) * feedC;
+      if (left.exportCosts) totals.holdMs += dt;
+      if (totals.soc0 === null && left.soc !== null) totals.soc0 = left.soc;
+      if (right.soc !== null) totals.soc1 = right.soc;
+    }
+    if (totals.soc0 === null) {
+      for (var s = 0; s < samples.length; s++) if (samples[s].soc !== null) { totals.soc0 = samples[s].soc; break; }
+    }
+    if (totals.soc1 === null) {
+      for (var s2 = samples.length - 1; s2 >= 0; s2--) if (samples[s2].soc !== null) { totals.soc1 = samples[s2].soc; break; }
+    }
+
+    var t0 = samples[0].ts;
+    var t1 = samples[samples.length - 1].ts;
+    totals.t0 = t0;
+    totals.t1 = t1;
+    var span = Math.max(1, t1 - t0);
+    var N = 320;
+    var width = span / N;
+    var buckets = [];
+    for (var n = 0; n < N; n++) {
+      var row = { t: t0 + (n + 0.5) * width, n: 0, v: {} };
+      for (var k2 = 0; k2 < keys.length; k2++) row.v[keys[k2]] = 0;
+      buckets.push(row);
+    }
+    for (var j = 0; j < samples.length; j++) {
+      var item = samples[j];
+      var idx = Math.floor((item.ts - t0) / width);
+      if (idx < 0) idx = 0;
+      if (idx >= N) idx = N - 1;
+      var bucket = buckets[idx];
+      bucket.n += 1;
+      for (var k3 = 0; k3 < keys.length; k3++) bucket.v[keys[k3]] += item.flows[keys[k3]];
+    }
+    var maxY = 0;
+    for (var q = 0; q < buckets.length; q++) {
+      var got = buckets[q];
+      if (!got.n) continue;
+      var sum = 0;
+      for (var k4 = 0; k4 < keys.length; k4++) {
+        got.v[keys[k4]] /= got.n;
+        sum += got.v[keys[k4]];
+      }
+      if (sum > maxY) maxY = sum;
+    }
+    if (!(maxY > 0)) maxY = 1000;
+    return { buckets: buckets, maxY: maxY * 1.08, totals: totals };
+  }
+
+  function storyAreaPath(buckets, bandIndex, xOf, yOf) {
+    var d = '';
+    var run = [];
+    function flush() {
+      if (!run.length) return;
+      var seq = run;
+      if (run.length === 1) {
+        var only = run[0];
+        var half = 1;
+        if (buckets.length > 1) half = Math.abs(buckets[1].t - buckets[0].t) / 2;
+        seq = [{ t: only.t - half, v: only.v }, only, { t: only.t + half, v: only.v }];
+      }
+      var top = [];
+      var bot = [];
+      for (var i = 0; i < seq.length; i++) {
+        var row = seq[i];
+        var base = 0;
+        for (var k = 0; k < bandIndex; k++) base += row.v[STORY_BANDS[k].key] || 0;
+        var val = row.v[STORY_BANDS[bandIndex].key] || 0;
+        top.push([xOf(row.t), yOf(base + val)]);
+        bot.push([xOf(row.t), yOf(base)]);
+      }
+      var p = 'M ' + top[0][0].toFixed(1) + ' ' + top[0][1].toFixed(1);
+      for (var t = 1; t < top.length; t++) p += ' L ' + top[t][0].toFixed(1) + ' ' + top[t][1].toFixed(1);
+      for (var b = bot.length - 1; b >= 0; b--) p += ' L ' + bot[b][0].toFixed(1) + ' ' + bot[b][1].toFixed(1);
+      d += p + ' Z ';
+      run = [];
+    }
+    for (var i = 0; i < buckets.length; i++) {
+      if (!buckets[i].n) flush();
+      else run.push(buckets[i]);
+    }
+    flush();
+    return d;
+  }
+
+  function storyLines(totals) {
+    var lines = [];
+    lines.push('The roof made ' + fmtEnergy(totals.solar) + '. The house used ' + fmtEnergy(totals.house) + '.');
+    var buy = 'Bought ' + fmtEnergy(totals.bought);
+    if (totals.bought >= 0.001) {
+      if (totals.costCents < -0.5) buy += ', and you were paid ' + fmtDollarsFromCents(-totals.costCents) + ' to take it';
+      else buy += ' for ' + fmtDollarsFromCents(totals.costCents);
+      buy += ' (' + (totals.costCents / totals.bought).toFixed(1) + ' c/kWh).';
+    } else {
+      buy += '.';
+    }
+    var sell = 'Sold ' + fmtEnergy(totals.sold);
+    if (totals.sold >= 0.001) {
+      if (totals.earnCents < -0.5) sell += ', which cost ' + fmtDollarsFromCents(-totals.earnCents);
+      else sell += ' for ' + fmtDollarsFromCents(totals.earnCents);
+      sell += ' (' + (totals.earnCents / totals.sold).toFixed(1) + ' c/kWh).';
+    } else {
+      sell += '.';
+    }
+    lines.push(buy + ' ' + sell);
+    var bat = 'The battery took in ' + fmtEnergy(totals.charge) + ' and gave back ' + fmtEnergy(totals.discharge) + '.';
+    if (totals.soc0 !== null && totals.soc1 !== null) {
+      bat += ' Level went from ' + Math.round(totals.soc0) + '% to ' + Math.round(totals.soc1) + '%.';
+    }
+    lines.push(bat);
+    if (totals.holdMs >= 60000) lines.push('Export was held for ' + fmtDuration(totals.holdMs) + ' of this range.');
+    return lines;
+  }
+
+  function PowerStory(props) {
+    var story = props.story || { buckets: [], maxY: 1000, totals: null };
+    var _h = useState(null), hover = _h[0], setHover = _h[1];
+    var buckets = story.buckets || [];
+    var totals = story.totals;
+    var maxY = story.maxY || 1000;
+    var VW = 800, VH = 300, PL = 56, PR = 14, PT = 14, PB = 28;
+    var plotW = VW - PL - PR;
+    var plotH = VH - PT - PB;
+    var t0 = totals ? totals.t0 : 0;
+    var t1 = totals ? totals.t1 : 1;
+    var span = Math.max(1, t1 - t0);
+
+    function xOf(ts) { return PL + ((ts - t0) / span) * plotW; }
+    function yOf(w) { return PT + (1 - (w / maxY)) * plotH; }
+
+    var paths = useMemo(function() {
+      if (!buckets.length || !totals) return [];
+      var out = [];
+      for (var bi = 0; bi < STORY_BANDS.length; bi++) out.push(storyAreaPath(buckets, bi, xOf, yOf));
+      return out;
+    }, [buckets, totals, maxY]);
+
+    if (!totals) {
+      return e('div', { className: 'card' },
+        e('h2', null, 'Where the power went'),
+        e('div', { className: 'muted' }, 'Not enough history in this range yet.')
+      );
+    }
+
+    function focusIndex() {
+      if (hover !== null && hover >= 0 && hover < buckets.length && buckets[hover].n) return hover;
+      for (var i = buckets.length - 1; i >= 0; i--) if (buckets[i].n) return i;
+      return -1;
+    }
+
+    function pickIndex(clientX, svg) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var x = (clientX - rect.left) / rect.width * VW;
+      var ts = t0 + ((x - PL) / plotW) * span;
+      var best = -1;
+      var bestD = Infinity;
+      for (var i = 0; i < buckets.length; i++) {
+        if (!buckets[i].n) continue;
+        var dist = Math.abs(buckets[i].t - ts);
+        if (dist < bestD) { bestD = dist; best = i; }
+      }
+      setHover(best);
+    }
+
+    var fi = focusIndex();
+    var focus = fi >= 0 ? buckets[fi] : null;
+    var detail = '—';
+    if (focus) {
+      var solarW = (focus.v.solarToHouse || 0) + (focus.v.solarToBattery || 0) + (focus.v.solarToGrid || 0);
+      var houseW = (focus.v.solarToHouse || 0) + (focus.v.batteryToHouse || 0) + (focus.v.gridToHouse || 0);
+      var parts = [];
+      for (var i = 0; i < STORY_BANDS.length; i++) {
+        var watts = focus.v[STORY_BANDS[i].key] || 0;
+        if (watts >= 30) parts.push(STORY_BANDS[i].name + ' ' + fmtPower(watts));
+      }
+      var when = axisTime(focus.t, span);
+      detail = (hover === null ? 'Latest, ' : 'At ') + when + ' · solar ' + fmtPower(solarW) + ' · house ' + fmtPower(houseW);
+      if (parts.length) detail += ' · ' + parts.join(', ');
+    }
+
+    var yTicks = [0, maxY / 2, maxY / 1.08];
+    var xTicks = [];
+    for (var xt = 0; xt <= 4; xt++) xTicks.push(t0 + span * xt / 4);
+    var lines = storyLines(totals);
+    var legend = [];
+    for (var li = 0; li < STORY_BANDS.length; li++) {
+      var band = STORY_BANDS[li];
+      var bandKwh = totals.band[band.key] || 0;
+      if (bandKwh < 0.005) continue;
+      legend.push(e('span', { key: band.key, style: { display: 'flex', gap: '6px', alignItems: 'center' } },
+        e('span', { className: 'sw', style: { background: band.color } }),
+        e('span', null, band.name + ' ' + fmtKwh(bandKwh))
+      ));
+    }
+    var svgKids = [];
+    for (var yi = 0; yi < yTicks.length; yi++) {
+      var yy = yOf(yTicks[yi]);
+      svgKids.push(e('line', { key: 'g' + yi, x1: PL, x2: VW - PR, y1: yy, y2: yy, stroke: 'rgba(230,237,243,0.12)' }));
+      svgKids.push(e('text', { key: 'yl' + yi, x: PL - 8, y: yy + 4, textAnchor: 'end', fill: 'rgba(230,237,243,0.65)', fontSize: '11' }, fmtAxisW(yTicks[yi])));
+    }
+    for (var pi = 0; pi < paths.length; pi++) {
+      if (!paths[pi]) continue;
+      svgKids.push(e('path', { key: 'b' + pi, d: paths[pi], fill: STORY_BANDS[pi].color, fillOpacity: 0.92, stroke: 'none' }));
+    }
+    if (focus) {
+      var hx = xOf(focus.t);
+      svgKids.push(e('line', { key: 'hov', x1: hx, x2: hx, y1: PT, y2: PT + plotH, stroke: 'rgba(230,237,243,0.55)', strokeWidth: 1 }));
+    }
+    for (var xi = 0; xi < xTicks.length; xi++) {
+      svgKids.push(e('text', {
+        key: 'xl' + xi,
+        x: xOf(xTicks[xi]),
+        y: VH - 8,
+        textAnchor: xi === 0 ? 'start' : (xi === xTicks.length - 1 ? 'end' : 'middle'),
+        fill: 'rgba(230,237,243,0.65)',
+        fontSize: '11'
+      }, axisTime(xTicks[xi], span)));
+    }
+
+    return e('div', { className: 'card' },
+      e('h2', null, 'Where the power went'),
+      e('div', { className: 'muted', style: { fontSize: '12px', marginBottom: '6px' } }, 'The lower shape is the solar. Colour shows whether it ran the house, filled the battery, or was sold. Orange and red on top are the house running from the battery or the grid.'),
+      e('div', { style: { fontSize: '13px', display: 'grid', gap: '4px', marginBottom: '8px' } },
+        lines.map(function(line, idx) { return e('div', { key: idx }, line); })
+      ),
+      e('svg', {
+        viewBox: '0 0 ' + VW + ' ' + VH,
+        className: 'svgBox',
+        style: { height: 'auto' },
+        onMouseMove: function(ev) { pickIndex(ev.clientX, ev.currentTarget); },
+        onMouseLeave: function() { setHover(null); },
+        onTouchStart: function(ev) { if (ev.touches && ev.touches[0]) pickIndex(ev.touches[0].clientX, ev.currentTarget); },
+        onTouchMove: function(ev) { if (ev.touches && ev.touches[0]) pickIndex(ev.touches[0].clientX, ev.currentTarget); }
+      }, svgKids),
+      e('div', { className: 'muted', style: { fontSize: '12px', marginTop: '8px' } }, detail),
+      e('div', { className: 'legend', style: { marginTop: '8px' } }, legend)
+    );
+  }
+
   function Dashboard() {
     var _a = useState([]), events = _a[0], setEvents = _a[1];
     var _b = useState(null), latest = _b[0], setLatest = _b[1];
@@ -1547,7 +1942,6 @@ function EventTable(props) {
     var _f = useState('15m'), range = _f[0], setRange = _f[1];
     var _now = useState(Date.now()), nowMs = _now[0], setNowMs = _now[1];
     var _g = useState(false), showDebug = _g[0], setShowDebug = _g[1];
-    var _h = useState(true), showMarkers = _h[0], setShowMarkers = _h[1];
 
     var esRef = useRef(null);
     var lastIdRef = useRef(0);
@@ -2027,174 +2421,9 @@ function EventTable(props) {
       );
     }, [latest, events, nowMs]);
 
-    var charts = useMemo(function() {
-      if (!viewEvents.length) return null;
-
-      function ptsOf(path) {
-        var out = [];
-        for (var i = 0; i < viewEvents.length; i++) {
-          var ev = viewEvents[i];
-          var ts = get(ev, ['ts_epoch_ms'], null);
-          if (!ts) ts = get(get(ev, ['data'], {}), ['ts_epoch_ms'], null);
-          var val = get(get(ev, ['data'], {}), path, null);
-          if (val === null || val === undefined) continue;
-          out.push([ts, Number(val)]);
-        }
-        return out;
-      }
-
-      var powerGen = ptsOf(['sources','goodwe','gen_w']);
-      var powerLoad = ptsOf(['sources','alpha','pload_w']);
-      var powerGrid = ptsOf(['sources','alpha','pgrid_w']);
-      var powerBat = ptsOf(['sources','alpha','pbat_w']);
-      var socPct = ptsOf(['sources','alpha','soc_pct']);
-
-      var priceImport = ptsOf(['sources','amber','import_c']);
-      var priceFeed = ptsOf(['sources','amber','feedin_c']);
-
-      var wantPct = ptsOf(['decision','want_pct']);
-      // actual readback pct (if present)
-      var actualPct = [];
-      for (var i2 = 0; i2 < viewEvents.length; i2++) {
-        var ev2 = viewEvents[i2];
-        var ts2 = get(ev2, ['ts_epoch_ms'], null);
-        if (!ts2) ts2 = get(get(ev2, ['data'], {}), ['ts_epoch_ms'], null);
-        var cur = get(get(ev2, ['data'], {}), ['sources','goodwe','current_limit'], null);
-        var pct = cur && cur.pct !== undefined ? Number(cur.pct) : null;
-        if (pct === null || pct === undefined || isNaN(pct)) continue;
-        actualPct.push([ts2, pct]);
-      }
-
-      var threshold = null;
-      try {
-        var last = viewEvents[viewEvents.length - 1];
-        threshold = get(get(last, ['data'], {}), ['decision','export_price_threshold_c_per_kwh'], null);
-        if (threshold === null || threshold === undefined) threshold = get(get(last, ['data'], {}), ['decision','export_cost_threshold_c'], null);
-      } catch (_) {}
-      var yLines = [];
-      if (threshold !== null && threshold !== undefined && isFinite(Number(threshold))) {
-        var paidFloor = Number(threshold);
-        yLines.push({ y: paidFloor, label: 'stop at or below ' + paidFloor.toFixed(1) + 'c', kind: 'warn' });
-      }
-
-      function evTs(ev) {
-        var ts = get(ev, ['ts_epoch_ms'], null);
-        if (!ts) ts = get(get(ev, ['data'], {}), ['ts_epoch_ms'], null);
-        return ts ? Number(ts) : null;
-      }
-
-      function sev(kind) { return (kind === 'bad') ? 2 : (kind === 'warn') ? 1 : 0; }
-      var markerMap = {};
-
-      function mergeMarker(ts, kind, label) {
-        if (!ts) return;
-        var key = String(Math.round(ts));
-        var cur = markerMap[key];
-        if (!cur) {
-          markerMap[key] = { ts: ts, kind: kind || 'warn', label: label || 'event' };
-          return;
-        }
-        if (sev(kind) > sev(cur.kind)) cur.kind = kind;
-        // combine labels if different
-        if (label && cur.label.indexOf(label) === -1) cur.label += ' | ' + label;
-      }
-
-      for (var mi = 0; mi < viewEvents.length; mi++) {
-        var evm = viewEvents[mi];
-        var tsM = evTs(evm);
-        if (!tsM) continue;
-
-        var dM = evm.data || {};
-        var decM = get(dM, ['decision'], {}) || {};
-        var actM = get(dM, ['actuation'], {}) || {};
-
-        if (mi > 0) {
-          var prev = viewEvents[mi - 1];
-          var pd = prev.data || {};
-          var pdec = get(pd, ['decision'], {}) || {};
-
-          if (String(!!pdec.export_costs) !== String(!!decM.export_costs)) {
-            mergeMarker(tsM, decM.export_costs ? 'bad' : 'ok', decM.export_costs ? 'Started holding export' : 'Export allowed again');
-          }
-        }
-
-        if (actM.write_attempted) {
-          if (actM.write_ok) mergeMarker(tsM, 'ok', 'write OK');
-          else if (actM.write_error) mergeMarker(tsM, 'bad', 'write FAILED: ' + String(actM.write_error));
-          else mergeMarker(tsM, 'warn', 'write attempt');
-        }
-      }
-
-      var markers = Object.keys(markerMap).map(function(k) { return markerMap[k]; }).sort(function(a,b) { return a.ts - b.ts; });
-
-      var priceMarks = showMarkers ? markers : [];
-      return e('div', { style: { display: 'grid', gap: '12px' } },
-        e(LineChart, {
-          title: 'Solar and house',
-          subtitle: 'Solar from the roof, and power the house is using.',
-          yUnit: 'W',
-          series: [
-            { key: 'gen', name: 'solar', color: '#e3b341', points: powerGen },
-            { key: 'load', name: 'house', color: '#8fb8ff', points: powerLoad },
-          ]
-        }),
-        e(LineChart, {
-          title: 'Grid',
-          subtitle: 'Above the line the house is buying power. Below the line it is selling power.',
-          yUnit: 'W',
-          showZero: true,
-          series: [
-            { key: 'grid', name: 'grid', color: '#f59f00', points: powerGrid },
-          ]
-        }),
-        e(LineChart, {
-          title: 'Battery power',
-          subtitle: 'Above the line the battery is charging. Below the line it is discharging.',
-          yUnit: 'W',
-          showZero: true,
-          series: [
-            { key: 'bat', name: 'battery', color: '#3fb950', points: powerBat },
-          ]
-        }),
-        e(LineChart, {
-          title: 'Battery level',
-          subtitle: 'How full the battery is.',
-          yUnit: '%',
-          series: [
-            { key: 'soc', name: 'battery level', color: '#e6edf3', points: socPct },
-          ]
-        }),
-        e(LineChart, {
-          title: 'Cost of power',
-          subtitle: 'What you pay for each kWh you buy. Higher means using power is more expensive.',
-          yUnit: 'c',
-          series: [
-            { key: 'import', name: 'cost of power', color: '#f85149', points: priceImport },
-          ]
-        }),
-        e(LineChart, {
-          title: 'Paid for export',
-          subtitle: 'What you are paid for each kWh you sell. The line is where export is held back.',
-          yUnit: 'c',
-          showZero: true,
-          yLines: yLines,
-          markers: priceMarks,
-          series: [
-            { key: 'feed', name: 'paid for export', color: '#3fb950', points: priceFeed },
-          ]
-        }),
-        e(LineChart, {
-          title: 'Inverter limit',
-          subtitle: 'How much of the solar inverter is allowed to run. 100% is full output.',
-          yUnit: '%',
-          markers: priceMarks,
-          series: [
-            { key: 'want', name: 'asked for', color: '#f59f00', points: wantPct },
-            { key: 'actual', name: 'inverter reporting', color: '#8fb8ff', points: actualPct },
-          ]
-        })
-      );
-    }, [viewEvents, range, showMarkers]);
+    var story = useMemo(function() {
+      return buildPowerStory(viewEvents);
+    }, [viewEvents]);
 
     return e('div', null,
       err ? e('div', { className: 'err' }, e('pre', null, String(err))) : null,
@@ -2212,15 +2441,11 @@ function EventTable(props) {
             e('option', { value: '24h' }, '24h')
           ),
           e('button', { className: 'btn', onClick: function() { setShowDebug(!showDebug); } }, showDebug ? 'Hide debug' : 'Show debug'),
-          e('label', { className: 'muted', style: { fontSize: '12px', display:'flex', gap:'6px', alignItems:'center' } },
-            e('input', { type:'checkbox', checked: !!showMarkers, onChange: function(ev) { setShowMarkers(!!ev.target.checked); } }),
-            e('span', null, 'Mark export changes')
-          ),
           e('span', { className: 'muted', style: { fontSize: '12px' } }, 'events in view: ' + String(viewEvents.length))
         )
       ),
       cards,
-      charts,
+      e(PowerStory, { story: story }),
       e('div', { className: 'grid' },
         e('div', { className: 'card' },
           e('h2', null, 'What changed'),
