@@ -1771,9 +1771,8 @@ function EventTable(props) {
 
       function changed(a,b) { return String(a) !== String(b); }
 
-      if (changed(pdec.reason, dec.reason)) pushTicker('reason → ' + String(dec.reason));
-      if (changed(pdec.want_pct, dec.want_pct)) pushTicker('want_pct → ' + fmt(dec.want_pct, '%'));
-      if (changed(pdec.export_costs, dec.export_costs)) pushTicker('export_costs → ' + String(!!dec.export_costs));
+      if (changed(pdec.export_costs, dec.export_costs)) pushTicker(dec.export_costs ? 'Started holding export' : 'Export allowed again');
+      if (changed(pdec.want_pct, dec.want_pct)) pushTicker('Inverter limit → ' + fmt(dec.want_pct, '%'));
       if (act.write_attempted && !pact.write_attempted) {
         pushTicker('write attempt (want ' + fmt(dec.want_pct, '%') + ')');
       }
@@ -1977,46 +1976,52 @@ function EventTable(props) {
         e('div', { className: 'card' },
           e('h2', null, 'Decision'),
           e('div', { className: 'kv' },
-            e('div', null, 'export_costs'), e('div', { className: 'muted' }, String(!!dec.export_costs)),
-            e('div', null, 'want_limit'), e('div', { className: 'muted' }, wantLimit),
-            e('div', null, 'want_enabled'), e('div', { className: 'muted' }, fmt(dec.want_enabled)),
-            e('div', null, 'reason'), e('div', { className: 'muted' }, String(dec.reason || '—')),
-            e('div', null, 'write'), e('div', { className: 'muted' }, writeText)
+            e('div', null, 'Export'), e('div', { className: 'muted' }, dec.export_costs ? 'holding near zero' : 'allowed'),
+            e('div', null, 'Inverter limit'), e('div', { className: 'muted' }, wantLimit),
+            e('div', null, 'Inverter'), e('div', { className: 'muted' }, dec.want_enabled ? 'on' : 'off'),
+            e('div', null, 'Last write'), e('div', { className: 'muted' }, writeText)
           )
         ),
         e('div', { className: 'card' },
-          e('h2', null, 'Amber'),
+          e('h2', null, 'Prices'),
           e('div', { className: 'row' },
-            buildPill(amberPill, String(amber.state || 'unknown')),
+            buildPill(amberPill, amber.state === 'ok' ? 'live' : 'stale'),
             e('span', { className: 'muted', style: { fontSize: '12px' } }, 'age ' + fmt(amberAge, 's'))
           ),
           e('div', { className: 'kv' },
-            e('div', null, 'feedIn'), e('div', { className: 'muted' }, fmt(amber.feedin_c, 'c')),
-            e('div', null, 'import'), e('div', { className: 'muted' }, fmt(amber.import_c, 'c')),
-            e('div', null, 'interval_end'), e('div', { className: 'muted' }, fmt(amber.interval_end_utc))
+            e('div', null, 'Cost of power'), e('div', { className: 'muted' }, fmt(amber.import_c, ' c')),
+            e('div', null, 'Paid for export'), e('div', { className: 'muted' }, fmt(amber.feedin_c, ' c'))
           )
         ),
         e('div', { className: 'card' },
-          e('h2', null, 'AlphaESS'),
+          e('h2', null, 'House'),
           e('div', { className: 'row' },
-            buildPill(alphaPill, alpha.ok ? 'ok' : 'not ok'),
+            buildPill(alphaPill, alpha.ok ? 'live' : 'stale'),
             e('span', { className: 'muted', style: { fontSize: '12px' } }, 'age ' + fmt(alphaAge, 's'))
           ),
           e('div', { className: 'kv' },
-            e('div', null, 'SOC'), e('div', { className: 'muted' }, fmt(alpha.soc_pct, '%')),
-            e('div', null, 'pload'), e('div', { className: 'muted' }, fmt(alpha.pload_w, 'W')),
-            e('div', null, 'pbat'), e('div', { className: 'muted' }, fmt(alpha.pbat_w, 'W')),
-            e('div', null, 'pgrid'), e('div', { className: 'muted' }, fmt(alpha.pgrid_w, 'W'))
+            e('div', null, 'Battery level'), e('div', { className: 'muted' }, fmt(alpha.soc_pct, '%')),
+            e('div', null, 'House load'), e('div', { className: 'muted' }, fmt(alpha.pload_w, ' W')),
+            e('div', null, 'Battery'), e('div', { className: 'muted' }, (function() {
+              var w = Number(alpha.pbat_w);
+              if (!isFinite(w)) return '—';
+              if (Math.abs(w) < 40) return 'idle';
+              return (w > 0 ? 'charging ' : 'discharging ') + Math.abs(Math.round(w)) + ' W';
+            })()),
+            e('div', null, 'Grid'), e('div', { className: 'muted' }, (function() {
+              var w = Number(alpha.pgrid_w);
+              if (!isFinite(w)) return '—';
+              if (Math.abs(w) < 40) return 'idle';
+              return (w > 0 ? 'importing ' : 'exporting ') + Math.abs(Math.round(w)) + ' W';
+            })())
           )
         ),
         e('div', { className: 'card' },
-          e('h2', null, 'GoodWe'),
+          e('h2', null, 'Solar inverter'),
           e('div', { className: 'kv' },
-            e('div', null, 'gen'), e('div', { className: 'muted' }, fmt(gw.gen_w, 'W')),
-            e('div', null, 'feed'), e('div', { className: 'muted' }, fmt(gw.feed_w, 'W')),
-            e('div', null, 'temp'), e('div', { className: 'muted' }, fmt(gw.temp_c, 'C')),
-            e('div', null, 'meterOK'), e('div', { className: 'muted' }, fmt(gw.meter_ok)),
-            e('div', null, 'wifi'), e('div', { className: 'muted' }, fmt(gw.wifi_pct, '%'))
+            e('div', null, 'Producing'), e('div', { className: 'muted' }, fmt(gw.gen_w, ' W')),
+            e('div', null, 'Available'), e('div', { className: 'muted' }, fmt(gw.pv_est_w, ' W')),
+            e('div', null, 'Temperature'), e('div', { className: 'muted' }, fmt(gw.temp_c, ' C'))
           )
         )
       );
@@ -2108,11 +2113,8 @@ function EventTable(props) {
           var pd = prev.data || {};
           var pdec = get(pd, ['decision'], {}) || {};
 
-          if (String(pdec.reason) !== String(decM.reason) && decM.reason) {
-            mergeMarker(tsM, 'warn', 'reason → ' + String(decM.reason));
-          }
           if (String(!!pdec.export_costs) !== String(!!decM.export_costs)) {
-            mergeMarker(tsM, decM.export_costs ? 'bad' : 'ok', 'export_costs → ' + String(!!decM.export_costs));
+            mergeMarker(tsM, decM.export_costs ? 'bad' : 'ok', decM.export_costs ? 'Started holding export' : 'Export allowed again');
           }
         }
 
@@ -2125,42 +2127,70 @@ function EventTable(props) {
 
       var markers = Object.keys(markerMap).map(function(k) { return markerMap[k]; }).sort(function(a,b) { return a.ts - b.ts; });
 
+      var priceMarks = showMarkers ? markers : [];
       return e('div', { style: { display: 'grid', gap: '12px' } },
         e(LineChart, {
-          title: 'Power flows',
-          subtitle: 'GoodWe gen, Alpha load/grid/battery + SOC% (' + range + ' view)',
+          title: 'Solar and house',
+          subtitle: 'Solar from the roof, and power the house is using.',
           yUnit: 'W',
-          showZero: true,
-          markers: showMarkers ? markers : [],
           series: [
-            { key: 'gen', name: 'gen_w', color: 'rgba(88,166,255,0.85)', points: powerGen },
-            { key: 'load', name: 'pload_w', color: 'rgba(167,231,131,0.85)', points: powerLoad },
-            { key: 'grid', name: 'pgrid_w', color: 'rgba(245,159,0,0.85)', points: powerGrid },
-            { key: 'bat', name: 'pbat_w', color: 'rgba(248,81,73,0.85)', points: powerBat },
-            { key: 'soc', name: 'soc_pct', color: 'rgba(230,237,243,0.70)', points: socPct, unit: '%', axis: 'right', dash: '5 4' },
+            { key: 'gen', name: 'solar', color: '#e3b341', points: powerGen },
+            { key: 'load', name: 'house', color: '#8fb8ff', points: powerLoad },
           ]
         }),
         e(LineChart, {
-          title: 'Prices',
-          subtitle: 'Cost of power vs paid for export (' + range + ' view)',
+          title: 'Grid',
+          subtitle: 'Above the line the house is buying power. Below the line it is selling power.',
+          yUnit: 'W',
+          showZero: true,
+          series: [
+            { key: 'grid', name: 'grid', color: '#f59f00', points: powerGrid },
+          ]
+        }),
+        e(LineChart, {
+          title: 'Battery power',
+          subtitle: 'Above the line the battery is charging. Below the line it is discharging.',
+          yUnit: 'W',
+          showZero: true,
+          series: [
+            { key: 'bat', name: 'battery', color: '#3fb950', points: powerBat },
+          ]
+        }),
+        e(LineChart, {
+          title: 'Battery level',
+          subtitle: 'How full the battery is.',
+          yUnit: '%',
+          series: [
+            { key: 'soc', name: 'battery level', color: '#e6edf3', points: socPct },
+          ]
+        }),
+        e(LineChart, {
+          title: 'Cost of power',
+          subtitle: 'What you pay for each kWh you buy. Higher means using power is more expensive.',
+          yUnit: 'c',
+          series: [
+            { key: 'import', name: 'cost of power', color: '#f85149', points: priceImport },
+          ]
+        }),
+        e(LineChart, {
+          title: 'Paid for export',
+          subtitle: 'What you are paid for each kWh you sell. The line is where export is held back.',
           yUnit: 'c',
           showZero: true,
           yLines: yLines,
-          markers: showMarkers ? markers : [],
+          markers: priceMarks,
           series: [
-            { key: 'import', name: 'cost of power', color: 'rgba(167,231,131,0.85)', points: priceImport },
-            { key: 'feed', name: 'paid for export', color: 'rgba(88,166,255,0.85)', points: priceFeed },
+            { key: 'feed', name: 'paid for export', color: '#3fb950', points: priceFeed },
           ]
         }),
         e(LineChart, {
-          title: 'Control output',
-          subtitle: 'want_pct vs GoodWe readback pct (' + range + ' view)',
+          title: 'Inverter limit',
+          subtitle: 'How much of the solar inverter is allowed to run. 100% is full output.',
           yUnit: '%',
-          showZero: false,
-          markers: showMarkers ? markers : [],
+          markers: priceMarks,
           series: [
-            { key: 'want', name: 'want_pct', color: 'rgba(245,159,0,0.85)', points: wantPct },
-            { key: 'actual', name: 'actual_pct', color: 'rgba(88,166,255,0.85)', points: actualPct },
+            { key: 'want', name: 'asked for', color: '#f59f00', points: wantPct },
+            { key: 'actual', name: 'inverter reporting', color: '#8fb8ff', points: actualPct },
           ]
         })
       );
@@ -2184,7 +2214,7 @@ function EventTable(props) {
           e('button', { className: 'btn', onClick: function() { setShowDebug(!showDebug); } }, showDebug ? 'Hide debug' : 'Show debug'),
           e('label', { className: 'muted', style: { fontSize: '12px', display:'flex', gap:'6px', alignItems:'center' } },
             e('input', { type:'checkbox', checked: !!showMarkers, onChange: function(ev) { setShowMarkers(!!ev.target.checked); } }),
-            e('span', null, 'Event markers')
+            e('span', null, 'Mark export changes')
           ),
           e('span', { className: 'muted', style: { fontSize: '12px' } }, 'events in view: ' + String(viewEvents.length))
         )
@@ -2193,13 +2223,12 @@ function EventTable(props) {
       charts,
       e('div', { className: 'grid' },
         e('div', { className: 'card' },
-          e('h2', null, 'Change ticker'),
-          e('div', { className: 'muted', style: { fontSize: '12px', marginBottom: '8px' } }, 'Only logs meaningful changes (reason, want_pct, export_costs, write ok/fail, etc).'),
+          e('h2', null, 'What changed'),
+          e('div', { className: 'muted', style: { fontSize: '12px', marginBottom: '8px' } }, 'Export turning on or off, and changes to the inverter limit.'),
           e('div', { className: 'ticker' }, (ticker.length ? ticker.join('\\n') : '—'))
         ),
-        e('div', { className: 'card' },
-          e('h2', null, 'Live snapshot'),
-          e('div', { className: 'muted', style: { fontSize: '12px', marginBottom: '8px' } }, 'Latest event (quick sanity check).'),
+        showDebug ? e('div', { className: 'card' },
+          e('h2', null, 'Latest raw reading'),
           e('div', { className: 'tooltip muted' }, latest ? JSON.stringify({
             id: latest.id,
             ts_local: latest.ts_local,
@@ -2210,7 +2239,7 @@ function EventTable(props) {
             alpha_pgrid: get(get(latest, ['data'], {}), ['sources','alpha','pgrid_w'], null),
             amber_feedin: get(get(latest, ['data'], {}), ['sources','amber','feedin_c'], null),
           }, null, 2) : '—')
-        )
+        ) : null
       ),
       showDebug ? e(EventTable, { events: events }) : null
     );
