@@ -1541,13 +1541,13 @@ function EventTable(props) {
   // One stacked day, the way Tesla and Home Assistant show it.
   // The lower shape is solar, split by where it went. The house's other sources sit on top.
   var STORY_BANDS = [
-    { key: 'solarToHouse', name: 'Solar used at home', color: '#e3b341', optional: false },
-    { key: 'solarToBattery', name: 'Solar into the battery', color: '#9be9a8', optional: false },
-    { key: 'solarToGrid', name: 'Solar sold', color: '#3fb950', optional: false },
-    { key: 'batteryToHouse', name: 'House from the battery', color: '#f59f00', optional: false },
-    { key: 'gridToHouse', name: 'House from the grid', color: '#f85149', optional: false },
-    { key: 'gridToBattery', name: 'Grid into the battery', color: '#79c0ff', optional: true },
-    { key: 'batteryToGrid', name: 'Battery sold', color: '#d29922', optional: true }
+    { key: 'solarToHouse', name: 'Solar used at home', color: '#ffd43b', optional: false },
+    { key: 'solarToBattery', name: 'Solar into the battery', color: '#22b8cf', optional: false },
+    { key: 'solarToGrid', name: 'Solar sold', color: '#51cf66', optional: false },
+    { key: 'batteryToHouse', name: 'House from the battery', color: '#ff922b', optional: false },
+    { key: 'gridToHouse', name: 'House from the grid', color: '#ff6b6b', optional: false },
+    { key: 'gridToBattery', name: 'Grid into the battery', color: '#748ffc', optional: true },
+    { key: 'batteryToGrid', name: 'Battery sold', color: '#e599f7', optional: true }
   ];
 
   function allocateFlows(solar, load, charge, discharge) {
@@ -1743,6 +1743,7 @@ function EventTable(props) {
   }
 
   function storyAreaPath(buckets, bandIndex, xOf, yOf) {
+    var GAP = 10 * 60 * 1000;
     var d = '';
     var run = [];
     function flush() {
@@ -1750,8 +1751,7 @@ function EventTable(props) {
       var seq = run;
       if (run.length === 1) {
         var only = run[0];
-        var half = 1;
-        if (buckets.length > 1) half = Math.abs(buckets[1].t - buckets[0].t) / 2;
+        var half = 60 * 1000;
         seq = [{ t: only.t - half, v: only.v }, only, { t: only.t + half, v: only.v }];
       }
       var top = [];
@@ -1771,8 +1771,9 @@ function EventTable(props) {
       run = [];
     }
     for (var i = 0; i < buckets.length; i++) {
-      if (!buckets[i].n) flush();
-      else run.push(buckets[i]);
+      if (!buckets[i].n) continue;
+      if (run.length && buckets[i].t - run[run.length - 1].t > GAP) flush();
+      run.push(buckets[i]);
     }
     flush();
     return d;
@@ -1896,7 +1897,7 @@ function EventTable(props) {
     }
     for (var pi = 0; pi < paths.length; pi++) {
       if (!paths[pi]) continue;
-      svgKids.push(e('path', { key: 'b' + pi, d: paths[pi], fill: STORY_BANDS[pi].color, fillOpacity: 0.92, stroke: 'none' }));
+      svgKids.push(e('path', { key: 'b' + pi, d: paths[pi], fill: STORY_BANDS[pi].color, fillOpacity: 0.95, stroke: 'rgba(11,15,20,0.65)', strokeWidth: 0.8 }));
     }
     if (focus) {
       var hx = xOf(focus.t);
@@ -1939,7 +1940,7 @@ function EventTable(props) {
     var _c = useState('booting…'), status = _c[0], setStatus = _c[1];
     var _d = useState(null), err = _d[0], setErr = _d[1];
     var _e = useState([]), ticker = _e[0], setTicker = _e[1];
-    var _f = useState('15m'), range = _f[0], setRange = _f[1];
+    var _f = useState('24h'), range = _f[0], setRange = _f[1];
     var _now = useState(Date.now()), nowMs = _now[0], setNowMs = _now[1];
     var _g = useState(false), showDebug = _g[0], setShowDebug = _g[1];
 
