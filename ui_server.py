@@ -1615,6 +1615,25 @@ function EventTable(props) {
     return h + 'h ' + m + 'm';
   }
 
+  // A day starts at 5:00 in the morning. Before early afternoon the previous
+  // morning is included, so opening the page still shows last night.
+  function dayStartMs(nowMs) {
+    var d = new Date(nowMs);
+    var start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 5, 0, 0, 0).getTime();
+    if (nowMs < start) start -= 24 * 3600 * 1000;
+    if (nowMs - start < 10 * 3600 * 1000) start -= 24 * 3600 * 1000;
+    return start;
+  }
+
+  function rangeSinceMs(range, nowMs) {
+    if (range === 'day') return dayStartMs(nowMs);
+    var hrs = 0.25;
+    if (range === '24h') hrs = 24;
+    else if (range === '6h') hrs = 6;
+    else if (range === '1h') hrs = 1;
+    return nowMs - hrs * 3600 * 1000;
+  }
+
   function axisTime(ms, span) {
     try {
       var d = new Date(ms);
@@ -1940,7 +1959,7 @@ function EventTable(props) {
     var _c = useState('booting…'), status = _c[0], setStatus = _c[1];
     var _d = useState(null), err = _d[0], setErr = _d[1];
     var _e = useState([]), ticker = _e[0], setTicker = _e[1];
-    var _f = useState('24h'), range = _f[0], setRange = _f[1];
+    var _f = useState('day'), range = _f[0], setRange = _f[1];
     var _now = useState(Date.now()), nowMs = _now[0], setNowMs = _now[1];
     var _g = useState(false), showDebug = _g[0], setShowDebug = _g[1];
 
@@ -1967,13 +1986,6 @@ function EventTable(props) {
     function pushTicker(msg) {
       var line = tsLabel(Date.now()) + '  ' + msg;
       setTicker(function(prev) { return uniqPush(prev, line, 80); });
-    }
-
-    function rangeToHours(r) {
-      if (r === '24h') return 24;
-      if (r === '6h') return 6;
-      if (r === '1h') return 1;
-      return 0.25; // 15m
     }
 
     function evTsMs(ev) {
@@ -2227,9 +2239,8 @@ function EventTable(props) {
           setLatest(lat);
           lastIdRef.current = lat.id || 0;
 
-          var hrs = rangeToHours(range);
           var lt = evTsMs(lat) || Date.now();
-          var sinceMs = lt - (hrs * 3600.0 * 1000.0);
+          var sinceMs = rangeSinceMs(range, lt);
 
           setHeaderStatus('loading history (' + String(range) + ')…');
           return loadHistoryWindow(sinceMs, true);
@@ -2265,10 +2276,9 @@ function EventTable(props) {
       if (!latest) return;
       if (cancelledRef.current) return;
 
-      var hrs = rangeToHours(range);
       var lt = evTsMs(latest);
       if (!lt) return;
-      var sinceMs = lt - (hrs * 3600.0 * 1000.0);
+      var sinceMs = rangeSinceMs(range, lt);
 
       if (loadedSinceRef.current !== null) {
         if (Number(loadedSinceRef.current) <= Number(sinceMs) + 1000) return;
@@ -2304,12 +2314,7 @@ function EventTable(props) {
       var lastTs = get(events[events.length - 1], ['ts_epoch_ms'], null) || get(get(events[events.length - 1], ['data'], {}), ['ts_epoch_ms'], null);
       if (!lastTs) return events;
 
-      var durMs = 15 * 60 * 1000;
-      if (range === '1h') durMs = 60 * 60 * 1000;
-      if (range === '6h') durMs = 6 * 60 * 60 * 1000;
-      if (range === '24h') durMs = 24 * 60 * 60 * 1000;
-
-      var minTs = lastTs - durMs;
+      var minTs = rangeSinceMs(range, lastTs);
       var out = [];
       for (var i = 0; i < events.length; i++) {
         var ev = events[i];
@@ -2436,6 +2441,7 @@ function EventTable(props) {
             value: range,
             onChange: function(ev) { setRange(ev.target.value); }
           },
+            e('option', { value: 'day' }, 'Day'),
             e('option', { value: '15m' }, '15m'),
             e('option', { value: '1h' }, '1h'),
             e('option', { value: '6h' }, '6h'),
