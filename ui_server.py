@@ -1745,7 +1745,7 @@ function EventTable(props) {
     var width = span / N;
     var buckets = [];
     for (var n = 0; n < N; n++) {
-      var row = { t: t0 + (n + 0.5) * width, n: 0, v: {} };
+      var row = { t: t0 + (n + 0.5) * width, n: 0, v: {}, socSum: 0, socN: 0, soc: null };
       for (var k2 = 0; k2 < keys.length; k2++) row.v[keys[k2]] = 0;
       buckets.push(row);
     }
@@ -1757,6 +1757,10 @@ function EventTable(props) {
       var bucket = buckets[idx];
       bucket.n += 1;
       for (var k3 = 0; k3 < keys.length; k3++) bucket.v[keys[k3]] += item.flows[keys[k3]];
+      if (item.soc !== null) {
+        bucket.socSum += item.soc;
+        bucket.socN += 1;
+      }
     }
     var maxY = 0;
     for (var q = 0; q < buckets.length; q++) {
@@ -1767,6 +1771,7 @@ function EventTable(props) {
         got.v[keys[k4]] /= got.n;
         sum += got.v[keys[k4]];
       }
+      if (got.socN) got.soc = got.socSum / got.socN;
       if (sum > maxY) maxY = sum;
     }
     if (!(maxY > 0)) maxY = 1000;
@@ -1810,6 +1815,26 @@ function EventTable(props) {
     return d;
   }
 
+  function storySocPath(buckets, xOf, yPct) {
+    var GAP = 10 * 60 * 1000;
+    var d = '';
+    var run = [];
+    function flush() {
+      if (!run.length) return;
+      var p = 'M ' + xOf(run[0].t).toFixed(1) + ' ' + yPct(run[0].soc).toFixed(1);
+      for (var i = 1; i < run.length; i++) p += ' L ' + xOf(run[i].t).toFixed(1) + ' ' + yPct(run[i].soc).toFixed(1);
+      d += p + ' ';
+      run = [];
+    }
+    for (var i = 0; i < buckets.length; i++) {
+      if (!buckets[i].n || buckets[i].soc === null || buckets[i].soc === undefined) continue;
+      if (run.length && buckets[i].t - run[run.length - 1].t > GAP) flush();
+      run.push(buckets[i]);
+    }
+    flush();
+    return d;
+  }
+
   function storyLines(totals) {
     var lines = [];
     lines.push('The roof made ' + fmtEnergy(totals.solar) + '. The house used ' + fmtEnergy(totals.house) + '.');
@@ -1845,7 +1870,7 @@ function EventTable(props) {
     var buckets = story.buckets || [];
     var totals = story.totals;
     var maxY = story.maxY || 1000;
-    var VW = 800, VH = 300, PL = 56, PR = 14, PT = 14, PB = 28;
+    var VW = 800, VH = 300, PL = 56, PR = 42, PT = 14, PB = 28;
     var plotW = VW - PL - PR;
     var plotH = VH - PT - PB;
     var t0 = totals ? totals.t0 : 0;
@@ -1855,12 +1880,22 @@ function EventTable(props) {
     function xOf(ts) { return PL + ((ts - t0) / span) * plotW; }
     function yOf(w) { return PT + (1 - (w / maxY)) * plotH; }
 
+    function yPct(pct) {
+      var u = Math.max(0, Math.min(100, Number(pct) || 0)) / 100;
+      return PT + (1 - u) * plotH;
+    }
+
     var paths = useMemo(function() {
       if (!buckets.length || !totals) return [];
       var out = [];
       for (var bi = 0; bi < STORY_BANDS.length; bi++) out.push(storyAreaPath(buckets, bi, xOf, yOf));
       return out;
     }, [buckets, totals, maxY]);
+
+    var socPath = useMemo(function() {
+      if (!buckets.length) return '';
+      return storySocPath(buckets, xOf, yPct);
+    }, [buckets, totals]);
 
     if (!totals) {
       return e('div', { className: 'card' },
@@ -1903,6 +1938,7 @@ function EventTable(props) {
       }
       var when = axisTime(focus.t, span);
       detail = (hover === null ? 'Latest, ' : 'At ') + when + ' · solar ' + fmtPower(solarW) + ' · house ' + fmtPower(houseW);
+      if (focus.soc !== null && focus.soc !== undefined) detail += ' · battery ' + Math.round(focus.soc) + '%';
       if (parts.length) detail += ' · ' + parts.join(', ');
     }
 
@@ -1920,6 +1956,12 @@ function EventTable(props) {
         e('span', null, band.name + ' ' + fmtKwh(bandKwh))
       ));
     }
+    if (socPath) {
+      legend.push(e('span', { key: 'soc', style: { display: 'flex', gap: '6px', alignItems: 'center' } },
+        e('span', { style: { width: '18px', borderTop: '2px dashed #f8f9fa', display: 'inline-block' } }),
+        e('span', null, 'Battery level')
+      ));
+    }
     var svgKids = [];
     for (var yi = 0; yi < yTicks.length; yi++) {
       var yy = yOf(yTicks[yi]);
@@ -1929,6 +1971,21 @@ function EventTable(props) {
     for (var pi = 0; pi < paths.length; pi++) {
       if (!paths[pi]) continue;
       svgKids.push(e('path', { key: 'b' + pi, d: paths[pi], fill: STORY_BANDS[pi].color, fillOpacity: 0.95, stroke: 'rgba(11,15,20,0.65)', strokeWidth: 0.8 }));
+    }
+    if (socPath) {
+      svgKids.push(e('path', { key: 'soc-halo', d: socPath, fill: 'none', stroke: '#0b0f14', strokeWidth: 3.4, strokeDasharray: '7 5', strokeLinejoin: 'round', strokeLinecap: 'round' }));
+      svgKids.push(e('path', { key: 'soc', d: socPath, fill: 'none', stroke: '#f8f9fa', strokeWidth: 1.6, strokeDasharray: '7 5', strokeLinejoin: 'round', strokeLinecap: 'round' }));
+      var socMarks = [0, 50, 100];
+      for (var si = 0; si < socMarks.length; si++) {
+        svgKids.push(e('text', {
+          key: 'sr' + si,
+          x: VW - 4,
+          y: yPct(socMarks[si]) + 4,
+          textAnchor: 'end',
+          fill: 'rgba(248,249,250,0.8)',
+          fontSize: '11'
+        }, String(socMarks[si]) + '%'));
+      }
     }
     if (focus) {
       var hx = xOf(focus.t);
@@ -1947,7 +2004,7 @@ function EventTable(props) {
 
     return e('div', { className: 'card' },
       e('h2', null, 'Where the power went'),
-      e('div', { className: 'muted', style: { fontSize: '12px', marginBottom: '6px' } }, 'The lower shape is the solar. Colour shows whether it ran the house, filled the battery, or was sold. Orange and red on top are the house running from the battery or the grid.'),
+      e('div', { className: 'muted', style: { fontSize: '12px', marginBottom: '6px' } }, 'The lower shape is the solar. Colour shows whether it ran the house, filled the battery, or was sold. Orange and red on top are the house running from the battery or the grid. The dashed line is how full the battery is.'),
       e('div', { style: { fontSize: '13px', display: 'grid', gap: '4px', marginBottom: '8px' } },
         lines.map(function(line, idx) { return e('div', { key: idx }, line); })
       ),
